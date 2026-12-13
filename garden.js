@@ -61,9 +61,24 @@ const garden = (() => {
       return circle(Math.cos(a)*d-.05,Math.sin(a)*d-.06,.06+rand()*.13,c[1+Math.floor(rand()*5)],'opacity=".84"');
     })+(i>3?range(14,j=>circle(rand()*1.3-.65,rand()*1.22-.61,.105,j%3?'#fff4da':'#e5ae88')):'')+'</g>';
   }
+  function woodland(){
+    // Repeat overlapping crowns across tile boundaries without splitting the forest into objects.
+    const crowns=[[.8,.6,2.1,2],[4.5,.9,2.35,0],[8,.5,1.85,2],
+      [2.6,3.6,2.3,0],[6.5,4.2,2.15,2],[9.5,3.5,1.65,1],
+      [.5,6.5,1.8,2],[4.2,7,2.4,2],[8.1,6.9,2,0]];
+    const tile=crowns.map(([x,y,r,t],i)=>{
+      let art='';
+      for(const a of [x,x-10,x+10])for(const b of [y,y-9,y+9]){
+        if(a+r*1.2>0&&a-r*1.2<10&&b+r*1.2>0&&b-r*1.2<9)
+          art+=use('tree'+t,a,b,r,i*43);
+      }
+      return art;
+    }).join('');
+    return pattern('woodland',10,9,rect(0,0,10,9,'#477245')+tile);
+  }
   function definitions(){
     seed=391;
-    return range(4,tree)+range(6,shrub)+
+    return range(4,tree)+range(6,shrub)+woodland()+
       gradient('wood','#f2d0a6','#dab18a',1,1)+gradient('water','#59b5c0','#9ce0db',1,1)+
       gradient('carPaint','#eee','#fff',1,0)+gradient('glass','#273838','#697e7d',1,1)+
       pattern('tile',.19,.29,line('M.02 0V.29M0 .28H.19','#7e3d2e',.018)+line('M.06 0V.27','#ffe6b9',.025))+

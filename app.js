@@ -68,8 +68,9 @@ function validate(data){
     if(typeof o.kind!=='string'||!Object.hasOwn(settings,o.kind)||typeof o.name!=='string'||typeof o.note!=='string'||typeof o.id!=='string'||!/^o\d+$/.test(o.id)||ids.has(o.id)||
        !validNum(o.x)||!validNum(o.y)||o.label&&!point(o.label)||o.color!=null&&(typeof o.color!=='string'||!/^#[0-9a-f]{6}$/i.test(o.color))||o.variant!=null&&![0,1,2,3].includes(o.variant))throw Error();
     ids.add(o.id);
-    if(['area','line','path','vine','parcel','concrete'].includes(o.kind)){
+    if(landscape(o)||['area','line','path','vine','parcel','concrete'].includes(o.kind)){
       if(!Array.isArray(o.points)||(['line','vine'].includes(o.kind)?o.points.length!==2:o.points.length<3)||!o.points.every(point))throw Error();
+      if(landscape(o)&&!validContour(o.points))throw Error();
     }else if(o.points||!size(o.w)||!size(o.h))throw Error();
   }
   return data;
@@ -110,9 +111,11 @@ const box=o=>{
   const x=Math.min(...xs),y=Math.min(...ys);
   return {x,y,w:precise(Math.max(...xs)-x),h:precise(Math.max(...ys)-y)};
 };
-const area=o=>o.points?Math.abs(o.points.reduce((sum,[x,y],i,p)=>{
-  const [a,b]=p[(i+1)%p.length];return sum+x*b-y*a;
-},0))/2:o.w*o.h;
+function area(o){
+  return o.points?Math.abs(o.points.reduce((sum,[x,y],i,p)=>{
+    const [a,b]=p[(i+1)%p.length];return sum+x*b-y*a;
+  },0))/2:o.w*o.h;
+}
 function validContour(points){
   if(points.length===2)return distance(...points)>.001;
   if(area({points})<.001)return false;
@@ -240,7 +243,7 @@ function row(o){
 }
 function list(){
   const q=$('query').value.toLowerCase().trim(),objects=project.objects;
-  const order=['house','deck','pond','gazebo','base','greenhouse','compost','orchard','septic','concrete','pool','parking','path','beds','stairs','entry','parcel',...Object.keys(settings)];
+  const order=['house','deck','pond','dugout','forest','gazebo','base','greenhouse','compost','orchard','septic','concrete','pool','parking','path','beds','stairs','entry','parcel',...Object.keys(settings)];
   const rows=objects.filter(o=>!groupOf(o)).sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind));
   for(const [id,[name,kind]] of Object.entries(siteGroups)){
     const items=members(id);
@@ -454,7 +457,7 @@ function details(){
     if(segment(o)){
       html+=o.points.map(([x,y],i)=>`<div class="pair">${numberField('X'+(i+1)+', м','x'+i,x,-1000)}${numberField('Y'+(i+1)+', м','y'+i,y,-1000)}</div>`).join('');
     }else html+=`<div class="pair">${numberField('X, м','x',b.x,-1000)}${numberField('Y, м','y',b.y,-1000)}</div>`;
-    if(!o.points)html+=`<div class="pair">${o.kind==='text'?'':numberField(['tree','shrub'].includes(o.kind)?'Діаметр, м':'Ширина, м','w',b.w)}${['tree','shrub'].includes(o.kind)?'':numberField(o.kind==='text'?'Висота, м':'Глибина, м','h',b.h)}</div>`;
+    if(!o.points||landscape(o))html+=`<div class="pair">${o.kind==='text'?'':numberField(['tree','shrub'].includes(o.kind)?'Діаметр, м':'Ширина, м','w',b.w)}${['tree','shrub'].includes(o.kind)?'':numberField(o.kind==='text'?'Висота, м':'Глибина, м','h',b.h)}</div>`;
     html+='<div class="keyHint">Стрілки — 10 см · Shift + стрілки — 1 м</div>';
     if(o.points)html+='<p class="note">Перетягуйте круглі маркери, щоб змінювати контур.</p>';
     if(o.kind==='area'||o.kind==='rect')html+=`<label class="check"><input type="checkbox" name="paved" ${o.paved?'checked':''}> Покриття з плитки</label>`;
@@ -482,6 +485,13 @@ function applyField(o,key,value){
     if(!validContour(o.points))return false;
   }else if(key==='x'||key==='y'){
     const b=box(o);move(o,key==='x'?value-b.x:0,key==='y'?value-b.y:0);
+  }else if(landscape(o)&&(key==='w'||key==='h')){
+    const b=box(o),axis=key==='w'?0:1,origin=axis?b.y:b.x;
+    const scale=value/b[key];
+    const resize=p=>{p[axis]=precise(origin+(p[axis]-origin)*scale)};
+    o.points.forEach(resize);
+    if(o.label)resize(o.label);
+    if(!validContour(o.points))return false;
   }else o[key]=value;
   if(roundObject(o))o.h=o.w;
   if(o.kind==='text')sizeText(o);
@@ -525,7 +535,7 @@ $('details').onchange=e=>{
   if(!valid){resetPreview();details();toast('Перевірте значення поля');return}
   numericPreview=null;
   const before=copy(project);
-  if(!applyField(o,key,value)){project=before;details();toast('Кінці лінії мають бути різними');return}
+  if(!applyField(o,key,value)){project=before;details();toast(segment(o)?'Кінці лінії мають бути різними':'Перевірте розміри контуру');return}
   record(before);redrawObject(o);list();
   if(input.type==='number')input.dataset.initial=input.value;
   if(key==='paved')details();
@@ -597,6 +607,7 @@ function place(p,double=false){
     });
   }else if(tool.startsWith('put:')){
     const o=make(tool.slice(4));if(o.w){o.x=snap(p[0]-o.w/2);o.y=snap(p[1]-o.h/2)}
+    if(landscape(o))o.points=landscapeOutlines[o.kind].map(([x,y])=>[snap(p[0]+x),snap(p[1]+y)]);
     if(plant(o))o.showLabel=false;
     if(o.kind==='raised')o.group='raised';
     if(o.kind==='flower')o.group='flowers';

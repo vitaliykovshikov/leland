@@ -2,6 +2,8 @@
 const siteKinds={
   parcel:['Межа ділянки','LandPlot','#e3f0ed','#2c705d'],
   pond:['Ставок','Waves','#daf3f8','#287693',4,4.1],
+  forest:['Ліс','Trees','#e0eedc','#356d41'],
+  dugout:['Копанка','Waves','#d9f3f2','#267f86'],
   gazebo:['Альтанка','House','#f9ecdb','#986237',1.9,4],
   base:['База','House','#f3eaed','#815145',3.3,2.6],
   entry:['Вхід','RectangleHorizontal','#f6f0df','#946f48',1.55,2.6],
@@ -17,6 +19,12 @@ const siteKinds={
   septic:['Септики','CircleParking','#e4edf3','#56707d',6.65,1],
   vine:['Шпалера','Waypoints','#eee7f4','#775a94']
 };
+// Editable outlines in metres, relative to the placement point.
+const landscapeOutlines={
+  forest:[[-8,-2],[-6,-4],[0,-3.5],[5,-4],[8,-2],[7,2],[3,4],[-2,3],[-6,4],[-8,1]],
+  dugout:[[-4,-.5],[-3,-2],[-1,-2.5],[2,-2],[4,-1],[3.5,1.5],[1,2.5],[-2,2],[-3.5,1]]
+};
+const landscape=o=>Object.hasOwn(landscapeOutlines,o.kind);
 const siteGroups={
   vines:['Виноградник','vine'],raised:['Високі грядки','raised'],flowers:['Клумби','flower'],
   walks:['Доріжки','walk'],fruit:['Дерева садка','tree'],plants:['Насадження','borderPlants'],
@@ -27,7 +35,17 @@ function walkPath(o){
   const curve=o.curve||[['m',[.25,0]],['c',[.25,.65],[.75,.35],[.75,1]]];
   return curve.map(([cmd,...points])=>cmd.toUpperCase()+points.map(([a,b])=>[a*w,b*h]).join(' ')).join('');
 }
+function landscapeSymbol(o){
+  const b=box(o);
+  const d=pointsPath(o.points.map(([a,c])=>[a-b.x,c-b.y]));
+  const forest=o.kind==='forest';
+  const edge=forest?'#355e3c':'#357e82';
+  let art=path(d,forest?'url(#woodland)':'url(#water)',`stroke="${edge}" stroke-width=".09" stroke-linejoin="round"`);
+  if(!forest)art+=path(d,'url(#ripples)');
+  return `<g transform="translate(${b.x} ${b.y})">${art}</g>`;
+}
 function siteSymbol(o){
+  if(landscape(o))return landscapeSymbol(o);
   const {x,y,w,h,kind,variant=0}=o;
   const {range}=garden;
   const box=(color,edge='#886d50',r=.02)=>rect(0,0,w,h,color,r,'stroke="'+edge+'" stroke-width=".038"');
