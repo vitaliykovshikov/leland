@@ -12,7 +12,7 @@ function walkLength(o){
 
 function sizeDescription(o){
   if(roundObject(o))return 'Ø '+metres(o.w);
-  if(segment(o))return metres(distance(...o.points));
+  if(openLine(o))return metres(lineLength(o.points));
   if(o.kind==='walk')return '≈ '+metres(walkLength(o))+' · шир. '+metres(o.weight);
   if(o.points)return 'Периметр '+metres(edgeLengths(o.points).reduce((a,b)=>a+b,0));
   return num(o.w)+' × '+metres(o.h);
@@ -20,10 +20,10 @@ function sizeDescription(o){
 
 function objectMetrics(o){
   let html='';
-  if(amount(o))html+=metric(o.kind==='line'?'Довжина':o.kind==='vine'?'Кількість':roundObject(o)?'Діаметр':'Площа',amount(o));
+  if(amount(o))html+=metric(o.kind==='line'||o.kind==='redline'?'Довжина':o.kind==='vine'?'Кількість':roundObject(o)?'Діаметр':'Площа',amount(o));
   if(o.kind==='vine')html+=metric('Довжина',metres(distance(...o.points)))+metric('Крок',metres(distance(...o.points)/(o.count-1)));
   if(o.kind==='walk')html+=metric('Довжина по осі','≈ '+metres(walkLength(o)))+metric('Ширина доріжки',metres(o.weight));
-  if(edit&&o.points&&!segment(o)){
+  if(edit&&o.points&&!openLine(o)){
     const lengths=edgeLengths(o.points);
     html+=metric('Периметр',metres(lengths.reduce((a,b)=>a+b,0)))+
       '<div class="sideLengths">'+lengths.map((d,i)=>
@@ -42,7 +42,7 @@ function syncMetrics(o){
   for(const field of $('details').querySelectorAll('input[type=number]')){
     if(field===document.activeElement)continue;
     const key=field.name;
-    const value=/^[xy][01]$/.test(key)?o.points[+key[1]][key[0]==='x'?0:1]:b[key]??o[key];
+    const value=/^[xy]\d+$/.test(key)?o.points[+key.slice(1)][key[0]==='x'?0:1]:b[key]??o[key];
     if(Number.isFinite(value))field.value=Number(value.toFixed(4));
   }
 }
@@ -118,6 +118,9 @@ function dimensionOverlay(active,construction){
     strokes+=path(ticks+mark,'none','stroke="#16684d" stroke-width="1.1"');
   }
 
+  function polyline(points,primary){
+    for(let i=1;i<points.length;i++)edge(points[i-1],points[i],1,primary);
+  }
   function polygon(points,primary){
     const winding=points.reduce((sum,[x,y],i)=>{
       const [a,b]=points[(i+1)%points.length];return sum+x*b-y*a;
@@ -128,7 +131,7 @@ function dimensionOverlay(active,construction){
   const focus=construction||active||byId(hover);
   if(focus&&!focus.hidden){
     const p=focus.points||corners(focus);
-    if(segment(focus)||p.length===2)edge(p[0],p[1],1,true);
+    if(openLine(focus)||p.length===2)polyline(p,true);
     else if(focus.points)polygon(p,true);
     else{
       edge(p[0],p[1],1,true,roundObject(focus)?'Ø ':'');
@@ -142,7 +145,7 @@ function dimensionOverlay(active,construction){
       const lengths=edgeLengths(p);
       p.forEach((point,i)=>{
         const [x,y]=screen(point);
-        if(lengths[i]*s>=42)captions+=`<text x="${x+8}" y="${y-7}" font-size="11" font-weight="700" stroke="white" stroke-width="3" paint-order="stroke" fill="#165139">${i+1}</text>`;
+        if((i===p.length-1&&openLine(focus)?lengths[i-1]:lengths[i])*s>=42)captions+=`<text x="${x+8}" y="${y-7}" font-size="11" font-weight="700" stroke="white" stroke-width="3" paint-order="stroke" fill="#165139">${i+1}</text>`;
       });
     }
   }
@@ -152,6 +155,7 @@ function dimensionOverlay(active,construction){
   for(const o of project.objects){
     if(focus||o.hidden||o.kind==='parcel'||o.kind==='text'||o.kind==='borderPlants')continue;
     const b=box(o);
+    if(o.kind==='redline'){polyline(o.points,false);continue}
     if(segment(o)){
       if(distance(...o.points)*s>92&&o.kind==='line')edge(...o.points,1,false);
       continue;
