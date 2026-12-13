@@ -146,10 +146,18 @@ function focusBox(x,y,w,h){
   pan=[W/2-tx-s*(x+w/2),H/2-ty-s*(y+h/2)];
   layout();
 }
+// Angles run clockwise from the top of the drawing. Legacy survey files
+// used a north arrow 92.25 degrees to the left of vertical.
+const defaultNorth=22.35;
+function northAngle(data=project){
+  return data.north??(sitePlan(data)?Number((360-92.25+defaultNorth).toFixed(2)):defaultNorth);
+}
 function siteNav(){
   $('zones').hidden=!sitePlan();
   $('wind').hidden=!sitePlan();
-  document.querySelector('.north svg').style.transform=sitePlan()?'rotate(-92.25deg)':'';
+  const north=document.querySelector('.north');
+  north.querySelector('svg').style.transform=`rotate(${northAngle()}deg)`;
+  north.title=`Північ · ${num(northAngle())}° за годинниковою стрілкою від верху плану`;
   $('reference').hidden=!(sitePlan()&&(showLevels||surveyVisible()&&s>=7));
 }
 
@@ -158,7 +166,7 @@ function windRose(){
   const names=['Пн','ПнСх','Сх','ПдСх','Пд','ПдЗх','Зх','ПнЗх'];
   let lines='',captions='',vertices=[];
   values.forEach((value,i)=>{
-    const angle=(177.75+45*i)*Math.PI/180;
+    const angle=(northAngle()-90+45*i)*Math.PI/180;
     const at=r=>[Math.cos(angle)*r,Math.sin(angle)*r];
     const [x,y]=at(128);
     vertices.push(at(value*5.6));
@@ -168,5 +176,5 @@ function windRose(){
   showForm('Роза вітрів',`<svg width="100%" viewBox="-162 -162 324 324" font-size="13" text-anchor="middle" fill="#264635">
     ${[28,56,84].map(r=>'<circle r="'+r+'" stroke="#c3d2cb" fill="none"/>').join('')}
     ${lines}${path(pointsPath(vertices),'#539d78','fill-opacity=".32" stroke="#216549" stroke-width="2"')}${captions}
-    </svg><p>Напрямки й частки вітрів з вихідного плану. Північ спрямована ліворуч.</p>`);
+    </svg><p>Напрямки й частки вітрів з вихідного плану. Північ — ${num(northAngle())}° за годинниковою стрілкою від верху плану.</p>`);
 }

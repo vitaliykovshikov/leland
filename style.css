@@ -49,7 +49,7 @@ main,#stage,#list{flex:1;display:flex;min-height:0;min-width:0;position:relative
 #tools .active .pointer{fill:currentColor}
 #tools .divider,#menu .divider{width:30px;height:1px;margin:4px}
 #history{top:var(--inset);left:calc(var(--inset) + 60px)}
-.north{position:absolute;right:calc(var(--inset) + 10px);top:calc(var(--inset) + 5px);display:grid;justify-items:center;gap:4px;font-size:13px;font-weight:650;color:#2f3e37;pointer-events:none}
+.north{position:absolute;right:calc(var(--inset) + 10px);top:calc(var(--inset) + 5px);display:grid;justify-items:center;gap:4px;font-size:13px;font-weight:650;color:#2f3e37;height:auto;min-width:28px}
 #zoom{bottom:var(--inset);left:var(--inset);padding:4px}
 #zoom .divider{margin:0 5px;height:21px}
 #percent{width:59px;font-weight:600}

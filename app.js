@@ -34,7 +34,7 @@ function make(kind,props={}){
 }
 function demo(){
   const trees=[[2.4,2.6,4.4],[5,1.9,2.7],[1.9,6.4,2.7],[2.8,10.4,4.4],[9,1.8,2.4],[17.7,2,3.4],[20.7,2.5,2.6],[27.5,2.6,4.5],[28.8,11.8,2],[19.8,17.6,4.1],[7.9,18.6,2.6]];
-  return {version:1,name:'Моя ділянка',w:30,h:20,objects:[
+  return {version:1,name:'Моя ділянка',w:30,h:20,north:defaultNorth,objects:[
     make('path',{points:[[11,12.1],[12.6,12.1],[12.6,20],[11,20],[11,17.3],[6,17.3],[6,15.9],[11,15.9]],label:[11.8,16.2],note:'Пішохідна доріжка від хвіртки та парковки до будинку. Плитка 40 × 40 см.'}),
     make('parking',{x:1,y:14,note:'Місце для автомобіля біля в’їзду.'}),
     make('deck',{x:16.7,y:5.1,note:'Відкрита дерев’яна тераса.'}),
@@ -51,6 +51,8 @@ function validate(data){
   const point=p=>Array.isArray(p)&&p.length===2&&p.every(validNum);
   const ids=new Set();
   if(data?.version!==1||!size(data.w)||!size(data.h)||typeof data.name!=='string'||!Array.isArray(data.objects))throw Error();
+  if(data.north!=null&&(!validNum(data.north)||data.north<0||data.north>=360))throw Error();
+  data.north=northAngle(data);
   // Older local plans and exported JSON included a fixed lawn layer.
   data.objects=data.objects.filter(o=>o.kind!=='lawn');
   if(data.dimensions&&(!Array.isArray(data.dimensions)||!data.dimensions.every(p=>Array.isArray(p)&&p.length===2&&p.every(point))))throw Error();
@@ -90,7 +92,7 @@ function loadProjects(){
     }
   }catch{storageError=true}
   if(!projects.has(activeId))activeId=projects.keys().next().value||newId();
-  project=projects.get(activeId)?.plan||project||{version:1,name:'Моя ділянка',w:30,h:20,objects:[]};
+  project=projects.get(activeId)?.plan||project||{version:1,name:'Моя ділянка',w:30,h:20,north:defaultNorth,objects:[]};
 }
 loadProjects();
 let edit=false, tool='select', selected=null, hover=null, groupOpen=new Set();
@@ -818,12 +820,14 @@ function projectForm(blank=false){
   showForm(blank?'Новий проєкт':'Параметри ділянки',
     field('Назва','name',blank?uniqueName('Нова ділянка'):name,'text','maxlength="64" required autofocus')+
     (sitePlan()&&!blank?'<p>Площі за контурами вихідного плану орієнтовні. Межі змінюються за вершинами на кресленні.</p>'+project.objects.filter(o=>o.kind==='parcel').map(o=>metric(esc(o.name),amount(o))).join(''):'<div class="pair">'+numberField('Ширина, м','w',w,1)+numberField('Довжина, м','h',h,1)+'</div>')+
+    field('Північ, ° за годинниковою стрілкою від верху плану','north',blank?defaultNorth:northAngle(),'number','min="0" max="359.99" step="0.01" required')+
     (blank?'<p>Новий план відкриється на чистій сітці. Поточний залишиться в «Моїх проєктах».</p>':sitePlan()?'':'<p>Об’єкти збережуть свої розміри та координати відносно лівого верхнього кута.</p>'),
     blank?'Створити':'Застосувати',data=>{
       const w=+data.w||project.w,h=+data.h||project.h,name=data.name.trim()||'Моя ділянка';
-      if(blank)addProject({version:1,name,w,h,objects:[]},true);
+      const north=+data.north;
+      if(blank)addProject({version:1,name,w,h,north,objects:[]},true);
       else{
-        change(()=>Object.assign(project,{name:uniqueName(name,activeId),w,h}));
+        change(()=>Object.assign(project,{name:uniqueName(name,activeId),w,h,north}));
         fit();
       }
       if(mobile())hidePanel(true);
@@ -875,7 +879,7 @@ function library(){
     button.onclick=launch(()=>{if(id!==activeId)openProject(id)});
   });
 }
-$('summary').onclick=()=>projectForm();
+document.querySelector('.north').onclick=$('summary').onclick=()=>projectForm();
 $('project').onclick=library;
 $('upload').onchange=async e=>{
   const file=e.target.files[0];e.target.value='';
@@ -909,8 +913,11 @@ async function exportImage(png){
   svg.querySelector('#overlay').remove();
   svg.querySelector('#paper').remove();
   svg.querySelectorAll('.editGrid').forEach(el=>el.remove());
+  svg.insertAdjacentHTML('beforeend',`<g transform="translate(56 54)" fill="#263f32">
+    <text y="-29" font-size="20" text-anchor="middle">Пн</text>
+    <path transform="rotate(${northAngle()})" d="M0 -23L-15 20L0 11L15 20Z"/></g>`);
   if(sitePlan()){
-    svg.insertAdjacentHTML('beforeend',`<g fill="#263f32" font-size="28"><text x="115" y="72">Пн</text><path d="M170 60l50 -15 -10 13 11 12z"/>
+    svg.insertAdjacentHTML('beforeend',`<g fill="#263f32" font-size="28">
       <text x="${width/2}" y="72" text-anchor="middle">${esc(project.name)}</text>
       <text x="${width/2}" y="${height-45}" text-anchor="middle" font-size="22">Контури орієнтовні${surveyVisible()||showLevels?' · Виміри з вихідного плану':''}</text></g>`);
   }
