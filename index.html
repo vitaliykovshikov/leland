@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Le Dacha — План ділянки</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="logo.svg">
+</head>
+<body>
+  <header>
+    <div class="workspace">
+      <div class="brand"><img src="logo.svg" alt=""><span>Le Dacha</span></div>
+      <div class="divider"></div>
+      <button id="project" aria-haspopup="dialog" title="Мої проєкти"><span id="projectName">Моя ділянка</span><i data-icon="ChevronDown"></i></button>
+    </div>
+    <div class="modes">
+      <button id="view" aria-pressed="true"><i data-icon="Eye"></i>Перегляд</button>
+      <button id="edit" aria-pressed="false"><i data-icon="Pencil"></i>Редагування</button>
+    </div>
+    <div class="actions">
+      <button id="status" aria-label="Зберегти проєкт" aria-live="polite"></button>
+      <button id="export" class="outlined" aria-haspopup="true"><i data-icon="Download"></i><span>Експорт</span><i data-icon="ChevronDown"></i></button>
+      <button id="help" title="Довідка" aria-label="Довідка"><i data-icon="CircleHelp"></i></button>
+    </div>
+  </header>
+  <main>
+    <section id="stage" aria-label="Креслення">
+      <svg xmlns="http://www.w3.org/2000/svg" id="plan" aria-label="Інтерактивний план ділянки">
+        <defs id="materials"></defs>
+        <defs id="gridDefs"></defs>
+        <rect width="100%" height="100%" fill="#fbfcfb"/>
+        <rect id="paper" width="100%" height="100%" fill="url(#grid)"/>
+        <g id="world">
+          <g id="items"></g>
+          <g id="edge"></g>
+          <g id="labels"></g>
+          <g id="dimensions" pointer-events="none"></g>
+          <g id="overlay"></g>
+        </g>
+      </svg>
+      <div id="tools" class="floating"></div>
+      <div id="history" class="floating" hidden>
+        <button title="Скасувати (Ctrl+Z)" aria-label="Скасувати" id="undo"><i data-icon="Undo2"></i></button>
+        <button title="Повторити (Ctrl+Shift+Z)" aria-label="Повторити" id="redo"><i data-icon="Redo2"></i></button>
+      </div>
+      <div class="north">
+        Пн
+        <svg viewBox="0 0 32 40" width="28" height="36"><path d="M16 2L3 36L16 29L29 36Z" fill="white" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M16 2L3 36L16 29Z" fill="currentColor"/></svg>
+      </div>
+      <div class="floating" id="zoom">
+        <button title="Зменшити" aria-label="Зменшити" id="minus"><i data-icon="Minus"></i></button>
+        <button title="Масштаб 100%" id="percent">100%</button>
+        <button title="Збільшити" aria-label="Збільшити" id="plus"><i data-icon="Plus"></i></button>
+        <div class="divider"></div>
+        <button title="Вмістити ділянку (0)" aria-label="Вмістити ділянку" id="fit"><i data-icon="Maximize"></i></button>
+      </div>
+      <div id="zones" class="floating" hidden><button data-zone="all">Увесь план</button><button data-zone="house">Будинок</button><button data-zone="garden">Сад</button><button data-zone="vines">Виноградник</button></div>
+      <button id="wind" title="Роза вітрів" aria-label="Роза вітрів" hidden><i data-icon="Waypoints"></i></button>
+      <div id="reference" hidden>Позначки з PDF</div>
+      <div id="scale"><span></span><div></div></div>
+      <div id="instruction" hidden></div>
+      <button class="floating" id="openPanel" title="Об’єкти" aria-label="Об’єкти"><i data-icon="PanelRightOpen"></i></button>
+      <div id="tip" hidden></div>
+    </section>
+    <aside>
+      <div id="list">
+        <div class="panelHead">
+          <h2>Об’єкти</h2><span id="count"></span>
+          <button id="collapse" title="Згорнути панель" aria-label="Згорнути панель"><i data-icon="PanelRightClose"></i></button>
+        </div>
+        <div class="search"><i data-icon="Search"></i><input id="query" placeholder="Пошук об’єктів" type="search" aria-label="Пошук об’єктів"></div>
+        <div id="rows"></div>
+        <button id="summary"></button>
+      </div>
+      <div id="details" hidden></div>
+    </aside>
+  </main>
+  <div id="menu" class="floating" hidden></div>
+  <dialog><form id="form"></form></dialog>
+  <div id="toast" role="status" hidden></div>
+  <input type="file" id="upload" accept=".json,application/json" hidden>
+  <script src="icons.js"></script>
+  <script src="garden.js"></script>
+  <script src="site.js"></script>
+  <script src="dimensions.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

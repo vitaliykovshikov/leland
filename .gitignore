@@ -1,0 +1,15 @@
+# Plans and source documents are private to the workspace.
+*.json
+*.pdf
+/tmp/
+/output/
+/*.js
+!/app.js
+!/dimensions.js
+!/icons.js
+!/site.js
+!/garden.js
+.DS_Store
+.env
+.env.*
+node_modules/
