@@ -12,6 +12,7 @@ function walkLength(o){
 
 function sizeDescription(o){
   if(roundObject(o))return 'Ø '+metres(o.w);
+  if(o.kind==='road')return metres(lineLength(o.points))+' · шир. '+metres(o.weight);
   if(openLine(o))return metres(lineLength(o.points));
   if(o.kind==='walk')return '≈ '+metres(walkLength(o))+' · шир. '+metres(o.weight);
   if(o.points)return 'Периметр '+metres(edgeLengths(o.points).reduce((a,b)=>a+b,0));
@@ -20,8 +21,9 @@ function sizeDescription(o){
 
 function objectMetrics(o){
   let html='';
-  if(amount(o))html+=metric(o.kind==='line'||o.kind==='redline'?'Довжина':o.kind==='vine'?'Кількість':roundObject(o)?'Діаметр':'Площа',amount(o));
+  if(amount(o))html+=metric(o.kind==='road'?'Довжина по осі':o.kind==='line'||o.kind==='redline'?'Довжина':o.kind==='vine'?'Кількість':roundObject(o)?'Діаметр':'Площа',amount(o));
   if(o.kind==='vine')html+=metric('Довжина',metres(distance(...o.points)))+metric('Крок',metres(distance(...o.points)/(o.count-1)));
+  if(o.kind==='road')html+=metric('Ширина дороги',metres(o.weight));
   if(o.kind==='walk')html+=metric('Довжина по осі','≈ '+metres(walkLength(o)))+metric('Ширина доріжки',metres(o.weight));
   if(edit&&o.points&&!openLine(o)){
     const lengths=edgeLengths(o.points);
@@ -131,7 +133,15 @@ function dimensionOverlay(active,construction){
   const focus=construction||active||byId(hover);
   if(focus&&!focus.hidden){
     const p=focus.points||corners(focus);
-    if(openLine(focus)||p.length===2)polyline(p,true);
+    if(focus.kind==='road'){
+      polyline(p,true);
+      const [a,b]=labelEdge(focus),len=distance(a,b);
+      if(len){
+        const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+        const dx=(b[1]-a[1])*focus.weight/(2*len),dy=(a[0]-b[0])*focus.weight/(2*len);
+        edge([mid[0]-dx,mid[1]-dy],[mid[0]+dx,mid[1]+dy],1,true,'Шир. ');
+      }
+    }else if(openLine(focus)||p.length===2)polyline(p,true);
     else if(focus.points)polygon(p,true);
     else{
       edge(p[0],p[1],1,true,roundObject(focus)?'Ø ':'');
@@ -155,7 +165,7 @@ function dimensionOverlay(active,construction){
   for(const o of project.objects){
     if(focus||o.hidden||o.kind==='parcel'||o.kind==='text'||o.kind==='borderPlants')continue;
     const b=box(o);
-    if(o.kind==='redline'){polyline(o.points,false);continue}
+    if(polylineKind(o.kind)){polyline(o.points,false);continue}
     if(segment(o)){
       if(distance(...o.points)*s>92&&o.kind==='line')edge(...o.points,1,false);
       continue;
