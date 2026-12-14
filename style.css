@@ -230,7 +230,7 @@ dialog.library{width:min(560px,94vw);padding:22px}
 .categoryHead[aria-expanded=false] .icon:last-child{transform:rotate(-90deg)}
 .rowMain[aria-expanded=true]>.icon{transform:rotate(180deg)}
 .categoryHead+div{padding:3px 0}
-.plantColors{margin:13px 0 10px;font-size:13px;color:#46564c}
+.objectColors{margin:13px 0 10px;font-size:13px;color:#46564c}
 .paletteHead,.customTint{display:flex;align-items:center;font-weight:500}
 .paletteHead{justify-content:space-between}
 .paletteHead button{color:var(--green);font-size:12px;height:28px;padding:0 5px}

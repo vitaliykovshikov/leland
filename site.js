@@ -59,7 +59,7 @@ function siteSymbol(o){
       return path(shape(o),o.color,`stroke="${o.color}" fill-opacity=".083" stroke-width="1.65" vector-effect="non-scaling-stroke" pointer-events="stroke"`)+
         path(shape(o),'none','stroke="transparent" stroke-width="7" vector-effect="non-scaling-stroke" pointer-events="stroke"');
     case 'concrete':
-      return path(shape(o),'#d8dbd9','stroke="#86918e" stroke-width=".065"');
+      return path(shape(o),o.color||'#d8dbd9','stroke="#86918e" stroke-width=".065"');
     case 'vine':{
       const [[a,b],[c,d]]=o.points;
       return line(shape(o),'#526a3a',.1)+range(o.count,i=>{
@@ -69,7 +69,7 @@ function siteSymbol(o){
     }
     case 'walk':{
       const d=walkPath(o);
-      art=line(d,'#a79982',o.weight+.04)+line(d,'#e4d8c2',o.weight);break;
+      art=line(d,'#a79982',o.weight+.04)+line(d,o.color||'#e4d8c2',o.weight);break;
     }
     case 'pond':
       art=box('url(#water)','#418893',.04)+rect(.04,.04,w-.08,h-.08,'url(#ripples)',.03,'opacity=".8"');break;
@@ -85,7 +85,7 @@ function siteSymbol(o){
     case 'raised':case 'flower':{
       const nx=clamp(Math.floor(w/.34),1,12),ny=clamp(Math.floor(h/.34),1,24);
       art=box('#946238','#725134')+rect(.045,.045,w-.09,h-.09,'#765032',.02,'stroke="#caa16d" stroke-width=".055"')+
-        tintPlant(range(nx*ny,i=>use(kind==='raised'?'veg':'bush4',(i%nx+.5)*w/nx,(Math.floor(i/nx)+.5)*h/ny,kind==='raised'?.65:.19)),o.color);
+        tintArtwork(range(nx*ny,i=>use(kind==='raised'?'veg':'bush4',(i%nx+.5)*w/nx,(Math.floor(i/nx)+.5)*h/ny,kind==='raised'?.65:.19)),o.color);
       if(kind==='flower')art+=range(7,i=>`<circle cx="${w*(.15+(i*.353)%.7)}" cy="${h*(.15+(i*.22)%.7)}" r=".065" fill="${i%2?'#ef9691':'#ffe1a7'}"/>`);
       break;
     }

@@ -152,6 +152,22 @@ const garden = (() => {
       range(3,i=>rect(.68+i*.86,4.11,.82,.53,'#ebe8da',.06,outline('#c3b99d',.025)))+
       rect(.88,5.16,2.25,.54,'#fcf3db',.06,outline('#866a4b',.032))+use('bush2',3.58,5.53,.38);
   }
+  // Unit-diameter stone basin, eight jets and a central nozzle, viewed from above.
+  function fountain(color){
+    const ring=(r,fill,stroke,weight)=>circle(0,0,r,fill,outline(stroke,weight));
+    const repeat=(n,art)=>range(n,i=>`<g transform="rotate(${360*i/n})">${art}</g>`);
+    return ring(.49,'#dfdbcc','#746f61',.02)+
+      repeat(16,line('M0 -.415V-.48','#a8a393',.009))+
+      ring(.446,'none','#fff7e8',.012)+
+      ring(.411,color||'url(#water)','#557783',.023)+
+      ring(.38,'none','#ebffff88',.009)+ring(.215,'none','#ebffff99',.008)+
+      repeat(8,circle(0,-.305,.055,'none',outline('#e0fcff',.009))+
+        circle(0,-.305,.028,'#f5ffff')+
+        path('M-.013 -.095Q-.076 -.22 0 -.302Q-.038 -.216 .014 -.105Z','#f2ffff')+
+        circle(.046,-.264,.01,'#ebffff'))+
+      ring(.124,'#e1d7bd','#757870',.013)+ring(.089,'#46a7bc','#fff8e6',.014)+
+      ring(.045,'#defbff','#ffffff',.012)+circle(-.01,-.01,.022,'#fff');
+  }
   function pool(){
     return rect(-.35,-.35,7.2,4.9,'url(#wood)',.12,outline('#b59970',.04))+rect(-.35,-.35,7.2,4.9,'url(#slat)',.12)+
       rect(0,0,6.5,4.2,'#fff9ed',.4,outline('#95896b',.04))+
@@ -192,5 +208,5 @@ const garden = (() => {
     if(kind==='tree')return range(4,i=>use('tree'+i,1,1));
     return shapes[kind]();
   }
-  return { definitions, species, beds, symbol, use, rect, path, line, range };
+  return { definitions, species, beds, fountain, symbol, use, rect, path, line, range };
 })();

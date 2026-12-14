@@ -13,6 +13,7 @@ const settings = {
   ...siteKinds,
   house:['Будинок','House','#fbeae0','#ae5d34',11,8],
   deck:['Тераса','Fence','#f8efdc','#9b7037',4,6],
+  fountain:['Фонтан','Fountain','#dff3f6','#247d91',1.2,1.2],
   pool:['Басейн','Waves','#def3fa','#2b819e',6.5,4.2],
   parking:['Парковка','CarFront','#ebeff2','#596875',5,6],
   path:['Доріжка','Route','#f1eee6','#8c7753'],
@@ -66,6 +67,8 @@ function validate(data){
     if(o.species!=null&&(typeof o.species!=='string'||!Object.hasOwn(garden.species,o.species)||garden.species[o.species].kind!==o.kind))throw Error();
     if(o.qty!=null||o.minScale!=null&&!validNum(o.minScale))throw Error();
     if(o.kind==='parcel'&&!o.color)throw Error();
+    if(o.kind==='fountain'&&o.w!==o.h)throw Error();
+    if(o.originalColor!=null&&(!o.color||typeof o.originalColor!=='string'||!/^#[0-9a-f]{6}$/i.test(o.originalColor)))throw Error();
     if(o.group&&(!Object.hasOwn(siteGroups,o.group)||typeof o.group!=='string'))throw Error();
     if(o.kind==='walk'){
       if(!size(o.weight)||o.curve&&(!Array.isArray(o.curve)||!o.curve.every(c=>Array.isArray(c)&&['m','l','c'].includes(c[0])&&c.length===(c[0]==='c'?4:2)&&c.slice(1).every(point))))throw Error();
@@ -110,7 +113,7 @@ let draft=[], cursor=null, drag=null, space=false, undo=[],redo=[];
 const byId=id=>project.objects.find(o=>o.id===id);
 const plant=o=>['tree','borderPlants','shrub'].includes(o.kind);
 const plantKinds=new Set(['tree','borderPlants','shrub','forest','orchard','vine','flower','beds','raised']);
-const structures=new Set(['house','deck','gazebo','base','greenhouse','pool','entry','stairs','compost','septic','parking','concrete']);
+const structures=new Set(['house','deck','gazebo','base','greenhouse','pool','fountain','entry','stairs','compost','septic','parking','concrete']);
 const categories=[
   ['structures','Споруди','House'],['vegetation','Рослини','Leaf'],['other','Інше','LandPlot']
 ];
@@ -167,7 +170,7 @@ function validContour(points){
   return true;
 }
 const amount=o=>o.kind==='text'||o.kind==='borderPlants'||o.kind==='walk'?'':o.kind==='vine'?o.count+' кущ.':openLine(o)?num(lineLength(o.points))+' м':
-  ['tree','shrub'].includes(o.kind)?'Ø '+num(o.w)+' м':num(area(o))+' м²';
+  roundObject(o)?'Ø '+num(o.w)+' м':num(area(o))+' м²';
 const corners=({x,y,w,h})=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
 const pointsPath=(points,closed=true)=>'M'+points.join('L')+(closed?'Z':'');
 const shape=o=>o.points?pointsPath(o.points,!openLine(o)):pointsPath(corners(o));
@@ -176,24 +179,48 @@ const measure=document.createElement('canvas').getContext('2d');
 function materialDefs(){
   $('materials').innerHTML=garden.definitions()+['house','parking','pool','deck','beds','borderPlants'].map(k=>`<g id="sym-${k}">${garden.symbol(k)}</g>`).join('');
 }
-function roadArt(points,width,markings=true){
+function roadArt(points,width,markings=true,color='#919ba1'){
   const d=pointsPath(points,false);
   const stroke=(color,size,attrs='')=>path(d,'none',`stroke="${color}" stroke-width="${size}" stroke-linejoin="round" ${attrs}`);
   const rim=Math.min(.12,width*.04);
-  return stroke('#606b70',width)+stroke('#919ba1',width-2*rim)+
+  return stroke('#606b70',width)+stroke(color,width-2*rim)+
     (markings?stroke('#fffdf0',Math.min(.14,width*.03),'stroke-dasharray="1.8 1.2"'):'');
 }
 const plantPalette=[
   ['Хвойний','#286445'],['Трав’яний','#629c42'],['Салатовий','#a3bd46'],['Бірюзовий','#328f8a'],
   ['Золотистий','#e1ac32'],['Теракотовий','#d4733f'],['Бордовий','#ad4058'],['Лавандовий','#8e65bb']
 ];
-function tintPlant(art,color){
+const objectPalette=[
+  ['Графітовий','#465360'],['Сірий','#96a0a5'],['Пісочний','#d4b383'],['Теракотовий','#c66b49'],
+  ['Червоний','#d53e47'],['Зелений','#45845b'],['Блакитний','#418fc0'],['Фіолетовий','#8864b7']
+];
+// These objects store a base color even before the user picks a swatch.
+const baseColors={parcel:'#41955e',area:'#69ae86',rect:'#77a3c8',line:'#33453c',text:'#253e33'};
+function setObjectColor(o,color){
+  if(!color){
+    if(o.originalColor)o.color=o.originalColor;
+    else if(!Object.hasOwn(baseColors,o.kind))delete o.color;
+    delete o.originalColor;
+    return;
+  }
+  if(Object.hasOwn(baseColors,o.kind)){
+    const base=o.originalColor||o.color||baseColors[o.kind];
+    if(color.toLowerCase()===base.toLowerCase()){
+      o.color=base;delete o.originalColor;return;
+    }
+    o.originalColor=base;
+  }
+  o.color=color;
+}
+// Average brightness of each textured material, used to preserve shading.
+const materialTone={house:.55,deck:.67,parking:.76,pool:.66,path:.79,pond:.65,dugout:.65,
+  gazebo:.6,base:.59,entry:.77,stairs:.7,compost:.32,greenhouse:.68,septic:.74};
+function tintArtwork(art,color,tone=.52){
   if(!color)return art;
-  // Preserve the texture of each crown and the transparency between leaves.
-  const id='tint-'+color.slice(1).toLowerCase();
+  const id='tint-'+color.slice(1).toLowerCase()+(tone===.52?'':'-'+Math.round(tone*100));
   if(!document.getElementById(id)){
     const channels=color.slice(1).match(/../g).map(hex=>parseInt(hex,16)/255);
-    const matrix=channels.map(c=>`0.19 0.64 0.07 0 ${(c-.52).toFixed(4)}`).join(' ')+' 0 0 0 1 0';
+    const matrix=channels.map(c=>`0.19 0.64 0.07 0 ${(c-tone).toFixed(4)}`).join(' ')+' 0 0 0 1 0';
     $('materials').insertAdjacentHTML('beforeend',`<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${matrix}"/></filter>`);
   }
   return `<g filter="url(#${id})">${art}</g>`;
@@ -206,7 +233,9 @@ function treeShadow(o,data){
 }
 function artwork(o,data=project){
   let art=baseArtwork(o);
-  if(plantKinds.has(o.kind)&&!['beds','flower','raised','orchard'].includes(o.kind))art=tintPlant(art,o.color);
+  if(plantKinds.has(o.kind)&&!['beds','flower','raised','orchard'].includes(o.kind))art=tintArtwork(art,o.color);
+  else if(Object.hasOwn(materialTone,o.kind))art=tintArtwork(art,o.color,materialTone[o.kind]);
+  else if(o.paved&&o.originalColor)art=tintArtwork(art,o.color,materialTone.path);
   return o.kind==='tree'?treeShadow(o,data)+art:art;
 }
 function baseArtwork(o){
@@ -215,9 +244,10 @@ function baseArtwork(o){
   if(o.species)return use('species-'+o.species,x+w/2,y+h/2,w/2);
   if(Object.hasOwn(siteKinds,kind))return siteSymbol(o);
   if(kind==='house'&&o.vertical)return `<use href="#sym-house" transform="translate(${x+w} ${y}) rotate(90) scale(${h/11} ${w/8})"/>`;
-  if(kind==='beds'&&color)return `<g transform="translate(${x} ${y}) scale(${w/width} ${h/height})">${garden.beds(art=>tintPlant(art,color))}</g>`;
-  if(kind==='road')return roadArt(o.points,o.weight,o.markings);
-  if(kind==='redline')return path(shape(o),'none','stroke="#f20e16" stroke-width=".255" stroke-linejoin="round" stroke-linecap="round"')+
+  if(kind==='beds'&&color)return `<g transform="translate(${x} ${y}) scale(${w/width} ${h/height})">${garden.beds(art=>tintArtwork(art,color))}</g>`;
+  if(kind==='fountain')return `<g transform="translate(${x+w/2} ${y+h/2}) scale(${w})">${garden.fountain(color)}</g>`;
+  if(kind==='road')return roadArt(o.points,o.weight,o.markings,color);
+  if(kind==='redline')return path(shape(o),'none',`stroke="${color||'#f20e16'}" stroke-width=".255" stroke-linejoin="round" stroke-linecap="round"`)+
     path(shape(o),'none','stroke="transparent" stroke-width="13" vector-effect="non-scaling-stroke"');
   if(kind==='line')return path(shape(o),'none',`stroke="${color}" stroke-width=".065" stroke-linecap="round"`)+path(shape(o),'none','stroke="transparent" stroke-width="14" vector-effect="non-scaling-stroke"');
   if(kind==='text')return `<text x="${x}" y="${y+h*.8}" fill="${color}" font-size="${h}" font-weight="600">${esc(o.name)}</text>`;
@@ -285,7 +315,7 @@ function label(o){
     const scale=Math.min(Math.max(.72,s*.125),distance(a,b)*s/w);
     if(scale<.52)return '';
     if(collectingLabels)collectingLabels.push({x:tx+x*s,y:ty+y*s-11*scale,hw:w*scale/2,hh:10*scale});
-    return `<text data-id="${o.id}" transform="translate(${x} ${y}) rotate(${angle}) scale(${scale/s})" text-anchor="middle" y="-5" font-size="${fs}" font-weight="600" fill="#ed1018" stroke="#fff" stroke-width="2" paint-order="stroke">${esc(name)}</text>`;
+    return `<text data-id="${o.id}" transform="translate(${x} ${y}) rotate(${angle}) scale(${scale/s})" text-anchor="middle" y="-5" font-size="${fs}" font-weight="600" fill="${o.color||'#ed1018'}" stroke="#fff" stroke-width="2" paint-order="stroke">${esc(name)}</text>`;
   }
   if(collectingLabels)collectingLabels.push({x:tx+x*s,y:ty+y*s,hw:w*k/2,hh:12*k});
   return `<g data-id="${o.id}" transform="translate(${x} ${y}) scale(${k/s})">
@@ -348,10 +378,10 @@ function badge(kind,color){
   return `<span class="badge" style="background:${color?color+'20':bg};color:${color||col}">${icon(name)}</span>`;
 }
 function speciesIcon(key,color){
-  return `<svg class="speciesIcon" viewBox="-1.2 -1.2 2.4 2.4" aria-hidden="true">${tintPlant(use('species-'+key,0,0),color)}</svg>`;
+  return `<svg class="speciesIcon" viewBox="-1.2 -1.2 2.4 2.4" aria-hidden="true">${tintArtwork(use('species-'+key,0,0),color)}</svg>`;
 }
 function itemBadge(o){
-  return o.species?`<span class="badge">${speciesIcon(o.species,o.color)}</span>`:badge(o.kind,plantKinds.has(o.kind)?o.color:null);
+  return o.species?`<span class="badge">${speciesIcon(o.species,o.color)}</span>`:badge(o.kind,o.color);
 }
 function row(o,expanded=false){
   return `<div class="row ${o.hidden?'off':''}" data-row="${o.id}"><button class="rowMain" ${o.qty?'aria-expanded="'+expanded+'"':''}>${itemBadge(o)}<span class="rowName"><span class="cut">${esc(o.name)}</span>${edit&&!o.qty&&!roundObject(o)&&!openLine(o)?'<small class="cut">'+sizeDescription(o)+'</small>':''}</span><span class="amount">${o.qty!=null?o.qty+' шт.':amount(o)}</span>${o.qty?icon('ChevronDown'):''}</button>
@@ -359,7 +389,7 @@ function row(o,expanded=false){
 }
 function list(){
   const q=$('query').value.toLowerCase().trim(),objects=project.objects;
-  const order=['house','deck','pond','dugout','forest','road','redline','gazebo','base','greenhouse','compost','orchard','septic','concrete','pool','parking','path','beds','stairs','entry','parcel',...Object.keys(settings)];
+  const order=['house','deck','fountain','pond','dugout','forest','road','redline','gazebo','base','greenhouse','compost','orchard','septic','concrete','pool','parking','path','beds','stairs','entry','parcel',...Object.keys(settings)];
   const rows=objects.filter(o=>!groupOf(o)).sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind));
   for(const [id,[name,kind]] of Object.entries(siteGroups)){
     const items=members(id);
@@ -503,7 +533,7 @@ function handle([x,y],index,first=false){
 }
 function highlight(o,active){
   const stroke=`stroke="${active?'#116a47':'#21815c'}" stroke-width="${2.3/s}" stroke-linejoin="round" fill-opacity=".16" pointer-events="none"`;
-  if(['tree','shrub'].includes(o.kind))return `<ellipse cx="${o.x+o.w/2}" cy="${o.y+o.h/2}" rx="${o.w/2}" ry="${o.h/2}" fill="#40b86c" ${stroke}/>`;
+  if(roundObject(o))return `<ellipse cx="${o.x+o.w/2}" cy="${o.y+o.h/2}" rx="${o.w/2}" ry="${o.h/2}" fill="#40b86c" ${stroke}/>`;
   if(o.kind==='road')return path(shape(o),'none',`stroke="#30b979" stroke-opacity=".38" stroke-width="${o.weight}" stroke-linejoin="round" pointer-events="none"`)+path(shape(o),'none',stroke);
   if(o.kind==='borderPlants'&&!active)return `<use href="#sym-borderPlants" transform="translate(${o.x} ${o.y}) scale(${o.w/30} ${o.h/20})" opacity=".5" style="filter:brightness(1.4)" pointer-events="none"/>`;
   return path(shape(o),openLine(o)?'none':'#45b980',stroke);
@@ -577,14 +607,17 @@ function speciesPicker(o){
     ${choices.map(([key,v])=>`<option value="${key}" ${key===o.species?'selected':''}>${v.name}</option>`).join('')}
   </select></label>`;
 }
-function plantColors(o){
+function colorPicker(o){
   const current=o.color?.toLowerCase();
-  const buttons=plantPalette.map(([name,color])=>
+  const palette=plantKinds.has(o.kind)?plantPalette:objectPalette;
+  const title=plantKinds.has(o.kind)?'Колір рослини':'Колір об’єкта';
+  const canReset=Object.hasOwn(baseColors,o.kind)?!!o.originalColor:!!current;
+  const buttons=palette.map(([name,color])=>
     `<button class="swatch" data-tint="${color}" style="--tint:${color}" title="${name}" aria-label="${name}" aria-pressed="${current===color}">${icon('Check')}</button>`).join('');
-  return `<div class="plantColors" role="group" aria-label="Колір рослини">
-    <div class="paletteHead">Колір рослини<button data-tint="" ${current?'':'disabled'}>Скинути</button></div>
+  return `<div class="objectColors" role="group" aria-label="${title}">
+    <div class="paletteHead">${title}<button data-tint="" ${canReset?'':'disabled'}>Скинути</button></div>
     <div class="swatches">${buttons}</div>
-    <label class="customTint"><input name="color" type="color" value="${current||plantPalette[1][1]}">Власний колір</label>
+    <label class="customTint"><input name="color" type="color" value="${current||settings[o.kind][3]}">Власний колір</label>
   </div>`;
 }
 function details(){
@@ -601,8 +634,8 @@ function details(){
     const b=box(o);
     html+=field(o.kind==='text'?'Текст':'Назва','name',o.name,'text','maxlength="120" required')+
       `<label class="field">Опис<textarea name="note" maxlength="2000" placeholder="Додаткова інформація">${esc(o.note)}</textarea></label>`;
-    if(roundObject(o))html+=speciesPicker(o);
-    if(plantKinds.has(o.kind))html+=plantColors(o);
+    if(roundObject(o)&&plant(o))html+=speciesPicker(o);
+    html+=colorPicker(o);
     if(o.kind==='vine')html+=field('Кількість кущів','count',o.count,'number','min="2" max="500" step="1" required');
     if(o.kind==='road')html+=numberField('Ширина дороги, м','weight',o.weight)+
       `<label class="check"><input type="checkbox" name="markings" ${o.markings!==false?'checked':''}> Осьова розмітка</label>`;
@@ -610,11 +643,10 @@ function details(){
     if(openLine(o)){
       html+=o.points.map(([x,y],i)=>`<div class="pair">${numberField('X'+(i+1)+', м','x'+i,x,-1000)}${numberField('Y'+(i+1)+', м','y'+i,y,-1000)}</div>`).join('');
     }else html+=`<div class="pair">${numberField('X, м','x',b.x,-1000)}${numberField('Y, м','y',b.y,-1000)}</div>`;
-    if(!o.points||landscape(o))html+=`<div class="pair">${o.kind==='text'?'':numberField(['tree','shrub'].includes(o.kind)?'Діаметр, м':'Ширина, м','w',b.w)}${['tree','shrub'].includes(o.kind)?'':numberField(o.kind==='text'?'Висота, м':'Глибина, м','h',b.h)}</div>`;
+    if(!o.points||landscape(o))html+=`<div class="pair">${o.kind==='text'?'':numberField(roundObject(o)?'Діаметр, м':'Ширина, м','w',b.w)}${roundObject(o)?'':numberField(o.kind==='text'?'Висота, м':'Глибина, м','h',b.h)}</div>`;
     html+='<div class="keyHint">Стрілки — 10 см · Shift + стрілки — 1 м</div>';
     if(o.points)html+='<p class="note">Перетягуйте круглі маркери, щоб змінювати форму.</p>';
     if(o.kind==='area'||o.kind==='rect')html+=`<label class="check"><input type="checkbox" name="paved" ${o.paved?'checked':''}> Покриття з плитки</label>`;
-    if(o.color&&!o.paved&&!plantKinds.has(o.kind))html+=field('Колір','color',o.color,'color');
     if(o.kind!=='text')html+=`<label class="check"><input type="checkbox" name="showLabel" ${o.showLabel!==false?'checked':''}> Підпис на плані</label>`;
     html+=`<div class="buttonRow"><button class="outlined wide" data-action="copy">${icon('Copy')}Копія</button><button class="outlined danger" data-action="delete" title="Видалити">${icon('Trash2')}</button></div>`;
     html+='<div class="buttonRow"><button class="primary wide" data-action="done">Готово</button></div>';
@@ -633,6 +665,7 @@ function sizeText(o){
 }
 // Preview a numeric change without committing partial keyboard input to history.
 function applyField(o,key,value){
+  if(key==='color'){setObjectColor(o,value);return true}
   if(key==='species'){
     const previous=garden.species[o.species]?.name||settings[o.kind][0];
     if(value)o.species=value;else delete o.species;
@@ -697,7 +730,7 @@ $('details').onchange=e=>{
   if(!applyField(o,key,value)){project=before;details();toast(openLine(o)?'Сусідні точки лінії мають бути різними':'Перевірте розміри контуру');return}
   record(before);redrawObject(o);list();
   if(input.type==='number')input.dataset.initial=input.value;
-  if(key==='paved'||key==='species'||key==='color'&&plantKinds.has(o.kind))details();
+  if(key==='paved'||key==='species'||key==='color')details();
 };
 $('details').addEventListener('focusout',resetPreview);
 function removeSelected(){
@@ -714,9 +747,9 @@ $('details').onclick=e=>{
   const swatch=e.target.closest('[data-tint]');
   if(swatch&&edit){
     const o=byId(selected),color=swatch.dataset.tint;
-    if(!o||!plantKinds.has(o.kind)||o.color===color)return;
+    if(!o||o.color===color)return;
     const before=copy(project);
-    if(color)o.color=color;else delete o.color;
+    setObjectColor(o,color);
     record(before);redrawObject(o);list();details();
     return;
   }
@@ -801,7 +834,7 @@ function place(p,double=false){
     const o=preset?make(preset.kind,{species:key,name:preset.name,w:preset.diameter,h:preset.diameter}):make(key);
     if(o.w){o.x=snap(p[0]-o.w/2);o.y=snap(p[1]-o.h/2)}
     if(landscape(o))o.points=landscapeOutlines[o.kind].map(([x,y])=>[snap(p[0]+x),snap(p[1]+y)]);
-    if(plant(o))o.showLabel=false;
+    if(plant(o)||o.kind==='fountain')o.showLabel=false;
     if(o.kind==='raised')o.group='raised';
     if(o.kind==='flower')o.group='flowers';
     if(o.kind==='walk')o.group='walks';
@@ -846,7 +879,7 @@ function updateObject(o,original,p){
     // Keep the opposite corner and any imported sub-grid offset fixed.
     const px=precise(a+p[0]-drag.start[0]),py=precise(b+p[1]-drag.start[1]);
     o.w=Math.max(.1,precise(Math.abs(x-px)));o.h=Math.max(.1,precise(Math.abs(y-py)));
-    if(['tree','shrub'].includes(o.kind))o.h=o.w;
+    if(roundObject(o))o.h=o.w;
     if(o.kind==='text')sizeText(o);
     o.x=px<x?precise(x-o.w):x;o.y=py<y?precise(y-o.h):y;
   }
@@ -976,7 +1009,7 @@ function plantMenu(button){
   ]);
 }
 function insertMenu(button){
-  const kinds=['road','redline','house','deck','pool','parking','beds','tree',...Object.keys(siteKinds)];
+  const kinds=['road','redline','house','deck','pool','fountain','parking','beds','tree',...Object.keys(siteKinds)];
   popup(button,[
     ['Leaf','Рослини<span class="end submenu">'+icon('ChevronDown')+'</span>',()=>plantMenu(button)],null,
     ...kinds.map(k=>[settings[k][1],settings[k][0],()=>setTool(polylineKind(k)?k:'put:'+k)])
@@ -1114,7 +1147,8 @@ $('help').onclick=()=>showForm('Як працювати з планом',`
   <p><b>Сітка.</b> Клітинка дорівнює 10 × 10 см. Темніші лінії йдуть через 1 м. Коліщатко змінює масштаб навколо курсора, а жест двома пальцями — між дотиками. Кнопки «+» і «−» зберігають центр видимої області. Клавіша 0 вміщує весь план. Для переміщення затисніть пробіл або виберіть руку.</p>
   <p><b>Перегляд.</b> Наведіть курсор на об’єкт або торкніться його для деталей. Лінійка вимірює відстань між двома точками.</p>
   <p><b>Редагування.</b> Виберіть інструмент і позначте точки. Замкніть область натисканням на першу вершину або Enter. Рухайте об’єкти чи їхні маркери. Кнопка «+» додає готові об’єкти.</p>
-  <p><b>Рослини.</b> Через «+» → «Рослини» додайте рослину з бібліотеки або виберіть наявну на плані чи в списку. У режимі редагування оберіть один із восьми відтінків або власний колір. «Скинути» повертає природні кольори.</p>
+  <p><b>Колір.</b> Виберіть об’єкт у режимі редагування. Натисніть на відтінок або відкрийте «Власний колір». «Скинути» відновлює початкове забарвлення.</p>
+  <p><b>Рослини.</b> Через «+» → «Рослини» додайте рослину з бібліотеки або виберіть наявну на плані чи в списку.</p>
   <p><b>Дорога.</b> Натисніть «+» і виберіть «Дорога». Позначте дві або більше точок осі й натисніть Enter або галочку. Початкова ширина — 6 м. У властивостях можна змінити її та вимкнути осьову розмітку.</p>
   <p><b>Червона лінія.</b> Натисніть «+», виберіть «Червона лінія» і позначте послідовно точки. Завершіть подвійним натисканням, галочкою або Enter. Усі відрізки утворюють один об’єкт.</p>
   <p>Під час редагування довжини сторін показано в метрах. Виберіть об’єкт для детальних вимірів. Розміри оновлюються під час зміни форми. Їх можна приховати в меню сітки.</p>

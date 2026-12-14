@@ -1,7 +1,7 @@
 // Lengths stay in metres. Layout and line weights are computed in screen pixels.
 let showMeasurements=true,showEditSurvey=false;
 const metres=n=>num(n)+' м';
-const roundObject=o=>['tree','shrub'].includes(o.kind);
+const roundObject=o=>['tree','shrub','fountain'].includes(o.kind);
 const edgeLengths=points=>points.map((p,i)=>distance(p,points[(i+1)%points.length]));
 
 function walkLength(o){
