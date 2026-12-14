@@ -76,9 +76,48 @@ const garden = (() => {
     }).join('');
     return pattern('woodland',10,9,rect(0,0,10,9,'#477245')+tile);
   }
+  // Types share the editable diameter and geometry of an ordinary tree or shrub.
+  const species={
+    apple:{name:'Яблуня',kind:'tree',diameter:4},
+    cherry:{name:'Вишня',kind:'tree',diameter:3},
+    birch:{name:'Береза',kind:'tree',diameter:5},
+    spruce:{name:'Ялина',kind:'tree',diameter:3.6},
+    currant:{name:'Смородина',kind:'shrub',diameter:1.4},
+    lavender:{name:'Лаванда',kind:'shrub',diameter:.8}
+  };
+  function speciesSymbols(){
+    const spin=(count,angle,draw)=>range(count,i=>
+      `<g transform="rotate(${round(angle+360*i/count)})">${draw(i)}</g>`);
+    const scatter=(count,draw)=>range(count,i=>{
+      const r=.78*Math.sqrt((i+.5)/count);
+      return `<g transform="rotate(${round(i*137.51)}) translate(0 ${round(-r)})">${draw(i)}</g>`;
+    });
+    const blossom=spin(5,0,()=>circle(0,-.076,.065,'#ffe2ee',outline('#de94ac',.012)))+circle(0,0,.036,'#e7ac43');
+    const symbols={
+      apple:use('tree1',0,0,.95)+scatter(14,i=>circle(0,.018,.083,'#5b492c','opacity=".55"')+
+        circle(0,0,.074,i%3?'#d44230':'#ee702c',outline('#96302d',.012))+circle(-.024,-.028,.018,'#ffd5ae')),
+      cherry:use('tree0',0,0,.94)+scatter(19,()=>blossom),
+      birch:use('tree3',0,0,.97)+spin(9,4,i=>line(`M0 0Q-.08 -.28 .08 -${i%2?.59:.74}M0 -.36L-.18 -.55`,'#fcf7de',.023))+
+        scatter(23,i=>circle(0,0,i%2?.12:.08,'#d7e98e','opacity=".46"')),
+      spruce:range(4,j=>`<g transform="rotate(${j*16}) scale(${1-j*.22})">`+
+        spin(12,0,i=>`<g transform="scale(1 ${i%2?.88:1})">`+
+          path('M0 0L-.19 -.44L-.12 -.41L-.15 -.68L-.08 -.63L0 -1L.08 -.63L.15 -.68L.12 -.41L.19 -.44Z',
+            ['#235242','#33725a','#529572','#8abe87'][j],outline('#204f40',.018))+
+          line('M0 -.08V-.86M0 -.38L-.1 -.51M0 -.48L.085 -.58','#c2daa1',.012)+'</g>')+'</g>'),
+      currant:use('bush2',0,0,.92)+scatter(10,()=>spin(4,12,()=>circle(0,-.087,.08,'#382843',outline('#211a2b',.01))+
+        circle(-.022,-.11,.022,'#ae9bb9'))),
+      lavender:circle(0,0,.62,'#68836b')+spin(25,0,i=>{
+        const r=.7+(i*13%7)*.04;
+        return path(`M0 0Q-.15 -.44 0 -${r}Q.16 -.44 0 0`,i%2?'#89a991':'#a8bba0')+
+          line(`M0 0L0 -${r}`,'#425f48',.024)+
+          range(4,j=>circle(j%2?.02:-.02,-r+j*.072,.067,i%2?'#7353a3':'#a57acc',outline('#604584',.009)));
+      })+circle(0,0,.105,'#bed0a9')
+    };
+    return Object.entries(symbols).map(([key,art])=>`<g id="species-${key}">${art}</g>`).join('');
+  }
   function definitions(){
     seed=391;
-    return range(4,tree)+range(6,shrub)+woodland()+
+    return range(4,tree)+range(6,shrub)+woodland()+speciesSymbols()+
       gradient('wood','#f2d0a6','#dab18a',1,1)+gradient('water','#59b5c0','#9ce0db',1,1)+
       gradient('carPaint','#eee','#fff',1,0)+gradient('glass','#273838','#697e7d',1,1)+
       pattern('tile',.19,.29,line('M.02 0V.29M0 .28H.19','#7e3d2e',.018)+line('M.06 0V.27','#ffe6b9',.025))+
@@ -130,12 +169,12 @@ const garden = (() => {
       line('M.13 .95L.44 1.8M2.17 .95L1.86 1.8M.17 4L.42 3.29M2.13 4L1.88 3.29M.12 2.5H.4M2.18 2.5H1.9','#efefeb',.074)+
       line('M.22 4.26l.4 .09M2.08 4.26l-.4 .09','#b66a4d',.097)+line('M.25 .38l.42 -.16M2.05 .38L1.63 .22','#aab5ac',.084)+'</g>';
   }
-  function beds(){
+  function beds(tint=art=>art){
     return rect(0,0,6.4,5.4,'#e2d8bd',.12,outline('#ab9e73',.04))+
       range(6,i=>{
         const x=.34+i%3*2.02,y=.33+Math.floor(i/3)*2.57;
         return rect(x+.06,y+.1,1.68,2.17,'#98845e',.05)+rect(x,y,1.68,2.17,'#8c6547',.04,outline('#63482f',.04))+rect(x+.08,y+.08,1.52,2.01,'#765038',.02,outline('#d6a06e',.096))+
-          range(12,j=>use('veg',x+.36+j%3*.48,y+.36+Math.floor(j/3)*.48,i%2?.85:1.04,j*11)+(i===2||i===3?circle(x+.31+j%3*.48,y+.32+Math.floor(j/3)*.48,.064,'#f1964b'):''));
+          tint(range(12,j=>use('veg',x+.36+j%3*.48,y+.36+Math.floor(j/3)*.48,i%2?.85:1.04,j*11)+(i===2||i===3?circle(x+.31+j%3*.48,y+.32+Math.floor(j/3)*.48,.064,'#f1964b'):'')));
       });
   }
   function borderPlants(){
@@ -153,5 +192,5 @@ const garden = (() => {
     if(kind==='tree')return range(4,i=>use('tree'+i,1,1));
     return shapes[kind]();
   }
-  return { definitions, symbol, use, rect, path, line, range };
+  return { definitions, species, beds, symbol, use, rect, path, line, range };
 })();

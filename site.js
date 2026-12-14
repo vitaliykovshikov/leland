@@ -85,11 +85,11 @@ function siteSymbol(o){
     case 'raised':case 'flower':{
       const nx=clamp(Math.floor(w/.34),1,12),ny=clamp(Math.floor(h/.34),1,24);
       art=box('#946238','#725134')+rect(.045,.045,w-.09,h-.09,'#765032',.02,'stroke="#caa16d" stroke-width=".055"')+
-        range(nx*ny,i=>use(kind==='raised'?'veg':'bush4',(i%nx+.5)*w/nx,(Math.floor(i/nx)+.5)*h/ny,kind==='raised'?.65:.19));
+        tintPlant(range(nx*ny,i=>use(kind==='raised'?'veg':'bush4',(i%nx+.5)*w/nx,(Math.floor(i/nx)+.5)*h/ny,kind==='raised'?.65:.19)),o.color);
       if(kind==='flower')art+=range(7,i=>`<circle cx="${w*(.15+(i*.353)%.7)}" cy="${h*(.15+(i*.22)%.7)}" r=".065" fill="${i%2?'#ef9691':'#ffe1a7'}"/>`);
       break;
     }
-    case 'orchard':art=box('#e1eecf','#779665');break;
+    case 'orchard':art=o.color?rect(0,0,w,h,o.color,.02,`fill-opacity=".32" stroke="${o.color}" stroke-width=".05"`):box('#e1eecf','#779665');break;
     case 'shrub':art=use('bush'+variant,w/2,h/2,w/2);break;
     case 'septic':
       art=box('#d9ded9','#748580')+range(5,i=>{

@@ -218,3 +218,31 @@ dialog.library{width:min(560px,94vw);padding:22px}
 .sideLengths{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:10px 0;max-height:152px;overflow:auto}
 .sideLengths span{display:flex;align-items:center;justify-content:space-between;gap:3px;padding:7px;border-radius:6px;background:#eff6f1;color:#1b543c;font-weight:550;font-size:12px}
 .sideLengths small{font-size:11px;font-weight:450;color:#527566}
+
+/* Object groups in the side panel */
+.category{margin:0 0 8px}
+.categoryHead{width:100%;height:39px;justify-content:flex-start;padding:0 11px;gap:9px;font-size:14px;font-weight:620;color:#43544b;background:#f1f4f2}
+.categoryHead[data-category=structures]{color:#654b36;background:#f8f3ec}
+.categoryHead[data-category=vegetation]{color:#255e3e;background:#eaf4ea}
+.categoryHead:is(:hover,.lit){box-shadow:inset 0 0 0 1px #9ab6a4}
+.categoryHead span{margin-left:auto;font-size:12px;font-weight:550;font-variant-numeric:tabular-nums}
+.categoryHead .icon:last-child{width:16px}
+.categoryHead[aria-expanded=false] .icon:last-child{transform:rotate(-90deg)}
+.rowMain[aria-expanded=true]>.icon{transform:rotate(180deg)}
+.categoryHead+div{padding:3px 0}
+.plantColors{margin:13px 0 10px;font-size:13px;color:#46564c}
+.paletteHead,.customTint{display:flex;align-items:center;font-weight:500}
+.paletteHead{justify-content:space-between}
+.paletteHead button{color:var(--green);font-size:12px;height:28px;padding:0 5px}
+.swatches{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;margin:5px 0 8px}
+.swatch{position:relative;isolation:isolate;min-width:0;width:100%;height:auto;aspect-ratio:1;border-radius:50%;color:white}
+.swatch:before{position:absolute;content:"";inset:3px;background:var(--tint);border-radius:50%;z-index:-1}
+.swatch .icon{width:53%;height:53%;stroke-width:3;visibility:hidden}
+.swatch[aria-pressed=true],.swatch:hover{background:white;box-shadow:inset 0 0 0 1.6px var(--tint)}
+.swatch[aria-pressed=true] .icon{visibility:visible}
+.customTint{gap:8px;width:max-content;cursor:pointer;color:var(--green);font-size:12px}
+.customTint input{width:33px;height:26px;cursor:pointer;background:white;border:1px solid var(--border);border-radius:6px;padding:1px 3px}
+.speciesIcon{width:34px;height:34px;display:block;flex:none}
+#menu .speciesOption{height:46px;gap:10px}
+#menu .speciesOption small{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+#menu .submenu{transform:rotate(-90deg)}

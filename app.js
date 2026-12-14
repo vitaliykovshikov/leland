@@ -63,6 +63,7 @@ function validate(data){
   if(data.heights&&(!Array.isArray(data.heights)||!data.heights.every(p=>Array.isArray(p)&&p.length===3&&p.every(validNum))))throw Error();
   for(const o of data.objects){
     if(o.kind==='vine'&&(!Number.isInteger(o.count)||o.count<2||o.count>500))throw Error();
+    if(o.species!=null&&(typeof o.species!=='string'||!Object.hasOwn(garden.species,o.species)||garden.species[o.species].kind!==o.kind))throw Error();
     if(o.qty!=null||o.minScale!=null&&!validNum(o.minScale))throw Error();
     if(o.kind==='parcel'&&!o.color)throw Error();
     if(o.group&&(!Object.hasOwn(siteGroups,o.group)||typeof o.group!=='string'))throw Error();
@@ -108,8 +109,25 @@ let showGrid=true,showNames=true,showSize=true,showLevels=false,zoom=1,pan=[0,0]
 let draft=[], cursor=null, drag=null, space=false, undo=[],redo=[];
 const byId=id=>project.objects.find(o=>o.id===id);
 const plant=o=>['tree','borderPlants','shrub'].includes(o.kind);
+const plantKinds=new Set(['tree','borderPlants','shrub','forest','orchard','vine','flower','beds','raised']);
+const structures=new Set(['house','deck','gazebo','base','greenhouse','pool','entry','stairs','compost','septic','parking','concrete']);
+const categories=[
+  ['structures','Споруди','House'],['vegetation','Рослини','Leaf'],['other','Інше','LandPlot']
+];
+const categoryOf=o=>plantKinds.has(o.kind)?'vegetation':structures.has(o.kind)?'structures':'other';
+const categoryOpen=new Map();
 const groupOf=o=>o.group||(plant(o)?'plants':null);
-const members=id=>project.objects.filter(o=>groupOf(o)===id);
+const searchCollapsed=new Set();
+function matchesSearch(o,q){
+  const species=garden.species[o.species]?.name||'';
+  return [o.name,settings[o.kind][0],species].some(name=>name.toLowerCase().includes(q));
+}
+function members(id){
+  const [name,kind]=siteGroups[id],q=$('query').value.toLowerCase().trim();
+  const title=categories.find(([key])=>key===categoryOf({kind}))[1];
+  const all=title.toLowerCase().includes(q)||name.toLowerCase().includes(q);
+  return project.objects.filter(o=>groupOf(o)===id&&(all||matchesSearch(o,q)));
+}
 const segment=o=>o.kind==='line'||o.kind==='vine';
 const openLine=o=>segment(o)||polylineKind(o.kind);
 function validLine(points){
@@ -165,11 +183,32 @@ function roadArt(points,width,markings=true){
   return stroke('#606b70',width)+stroke('#919ba1',width-2*rim)+
     (markings?stroke('#fffdf0',Math.min(.14,width*.03),'stroke-dasharray="1.8 1.2"'):'');
 }
+const plantPalette=[
+  ['Хвойний','#286445'],['Трав’яний','#629c42'],['Салатовий','#a3bd46'],['Бірюзовий','#328f8a'],
+  ['Золотистий','#e1ac32'],['Теракотовий','#d4733f'],['Бордовий','#ad4058'],['Лавандовий','#8e65bb']
+];
+function tintPlant(art,color){
+  if(!color)return art;
+  // Preserve the texture of each crown and the transparency between leaves.
+  const id='tint-'+color.slice(1).toLowerCase();
+  if(!document.getElementById(id)){
+    const channels=color.slice(1).match(/../g).map(hex=>parseInt(hex,16)/255);
+    const matrix=channels.map(c=>`0.19 0.64 0.07 0 ${(c-.52).toFixed(4)}`).join(' ')+' 0 0 0 1 0';
+    $('materials').insertAdjacentHTML('beforeend',`<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${matrix}"/></filter>`);
+  }
+  return `<g filter="url(#${id})">${art}</g>`;
+}
 function artwork(o){
+  const art=baseArtwork(o);
+  return plantKinds.has(o.kind)&&!['beds','flower','raised','orchard'].includes(o.kind)?tintPlant(art,o.color):art;
+}
+function baseArtwork(o){
   const {kind,x,y,w,h,color}=o;
   const [, , , ,width,height]=settings[kind];
+  if(o.species)return use('species-'+o.species,x+w/2,y+h/2,w/2);
   if(Object.hasOwn(siteKinds,kind))return siteSymbol(o);
   if(kind==='house'&&o.vertical)return `<use href="#sym-house" transform="translate(${x+w} ${y}) rotate(90) scale(${h/11} ${w/8})"/>`;
+  if(kind==='beds'&&color)return `<g transform="translate(${x} ${y}) scale(${w/width} ${h/height})">${garden.beds(art=>tintPlant(art,color))}</g>`;
   if(kind==='road')return roadArt(o.points,o.weight,o.markings);
   if(kind==='redline')return path(shape(o),'none','stroke="#f20e16" stroke-width=".255" stroke-linejoin="round" stroke-linecap="round"')+
     path(shape(o),'none','stroke="transparent" stroke-width="13" vector-effect="non-scaling-stroke"');
@@ -282,12 +321,18 @@ function layout(){
   $('scale').firstElementChild.textContent=num(step)+' м';
   drawLabels();drawOverlay();
 }
-function badge(kind){
+function badge(kind,color){
   const [,name,bg,col]=settings[kind];
-  return `<span class="badge" style="background:${bg};color:${col}">${icon(name)}</span>`;
+  return `<span class="badge" style="background:${color?color+'20':bg};color:${color||col}">${icon(name)}</span>`;
 }
-function row(o){
-  return `<div class="row ${o.hidden?'off':''}" data-row="${o.id}"><button class="rowMain">${badge(o.kind)}<span class="rowName"><span class="cut">${esc(o.name)}</span>${edit&&!o.qty&&!roundObject(o)&&!openLine(o)?'<small class="cut">'+sizeDescription(o)+'</small>':''}</span><span class="amount">${o.qty!=null?o.qty+' шт.':amount(o)}</span>${o.qty?icon('ChevronDown'):''}</button>
+function speciesIcon(key,color){
+  return `<svg class="speciesIcon" viewBox="-1.2 -1.2 2.4 2.4" aria-hidden="true">${tintPlant(use('species-'+key,0,0),color)}</svg>`;
+}
+function itemBadge(o){
+  return o.species?`<span class="badge">${speciesIcon(o.species,o.color)}</span>`:badge(o.kind,plantKinds.has(o.kind)?o.color:null);
+}
+function row(o,expanded=false){
+  return `<div class="row ${o.hidden?'off':''}" data-row="${o.id}"><button class="rowMain" ${o.qty?'aria-expanded="'+expanded+'"':''}>${itemBadge(o)}<span class="rowName"><span class="cut">${esc(o.name)}</span>${edit&&!o.qty&&!roundObject(o)&&!openLine(o)?'<small class="cut">'+sizeDescription(o)+'</small>':''}</span><span class="amount">${o.qty!=null?o.qty+' шт.':amount(o)}</span>${o.qty?icon('ChevronDown'):''}</button>
    <button class="see" title="${o.hidden?'Показати':'Приховати'}" aria-label="${o.hidden?'Показати':'Приховати'} ${esc(o.name)}">${icon(o.hidden?'EyeOff':'Eye')}</button></div>`;
 }
 function list(){
@@ -296,14 +341,32 @@ function list(){
   const rows=objects.filter(o=>!groupOf(o)).sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind));
   for(const [id,[name,kind]] of Object.entries(siteGroups)){
     const items=members(id);
-    if(items.length)rows.push({id,name,kind,qty:items.length,hidden:items.every(o=>o.hidden)});
+    if(items.length)rows.push({id,name,kind,items,qty:items.length,hidden:items.every(o=>o.hidden)});
   }
-  $('count').textContent=rows.length;
-  const html=rows.map(o=>{
-    const group=Object.hasOwn(siteGroups,o.id);
-    const children=group&&(groupOpen.has(o.id)||q)?members(o.id).filter(c=>o.name.toLowerCase().includes(q)||c.name.toLowerCase().includes(q)).map(row).join(''):'';
-    return (o.name.toLowerCase().includes(q)||children?row(o):'')+(children?'<div class="nested">'+children+'</div>':'');
+  let total=0;
+  const html=categories.map(([key,title,symbol])=>{
+    const matchesCategory=title.toLowerCase().includes(q);
+    let count=0;
+    const content=rows.filter(o=>categoryOf(o)===key).map(o=>{
+      if(!o.qty){
+        if(!matchesCategory&&!matchesSearch(o,q))return '';
+        count++;return row(o);
+      }
+      count+=o.qty;
+      const expanded=q?!searchCollapsed.has(o.id):groupOpen.has(o.id);
+      return row(o,expanded)+(expanded?'<div class="nested">'+o.items.map(c=>row(c)).join('')+'</div>':'');
+    }).join('');
+    if(!count)return '';
+    total+=count;
+    const open=q?!searchCollapsed.has(key):(categoryOpen.get(key)??(objects.length<20||key==='vegetation'));
+    return `<section class="category">
+      <button class="categoryHead" data-category="${key}" aria-expanded="${open}" aria-controls="section-${key}">
+        ${icon(symbol)}${title}<span>${count}</span>${icon('ChevronDown')}
+      </button>
+      <div id="section-${key}" ${open?'':'hidden'}>${content}</div>
+    </section>`;
   }).join('');
+  $('count').textContent=total;
   $('rows').innerHTML=html||`<p class="empty">${q?'Нічого не знайдено':'Додайте об’єкти в режимі редагування'}</p>`;
   $('summary').innerHTML=icon('LandPlot')+(sitePlan()?`<span>Сума площ контурів<b>≈ ${num(parcelArea(project))} м²</b></span>`:`<span>Площа ділянки<b>${num(project.w*project.h)} м² · ${num(project.w)} × ${num(project.h)} м</b></span>`)+icon('Settings2');
   $('projectName').textContent=project.name;
@@ -468,7 +531,7 @@ function drawOverlay(){
 function clearHover(){
   hover=null;
   $('tip').hidden=true;
-  document.querySelector('.row.lit')?.classList.remove('lit');
+  document.querySelector('#rows .lit')?.classList.remove('lit');
 }
 function preview(id,e){
   const o=byId(id);
@@ -478,8 +541,8 @@ function preview(id,e){
   }
   if(hover!==id){
     clearHover();hover=id;drawOverlay();
-    const name=groupOf(o)&&!groupOpen.has(groupOf(o))?groupOf(o):id;
-    document.querySelector('[data-row="'+name+'"]')?.classList.add('lit');
+    const target=document.querySelector('[data-row="'+id+'"]')||document.querySelector('[data-row="'+groupOf(o)+'"]');
+    (target?.closest('[hidden]')?target.closest('.category')?.querySelector('.categoryHead'):target)?.classList.add('lit');
     $('tip').innerHTML='<strong>'+esc(o.name)+'</strong>'+(amount(o)?' · '+amount(o):'')+(edit&&o.kind!=='line'&&!roundObject(o)?'<p>'+sizeDescription(o)+'</p>':'')+(o.note?'<p>'+esc(o.note.slice(0,150))+'</p>':'');
   }
   const tip=$('tip');
@@ -491,13 +554,30 @@ function preview(id,e){
 const field=(caption,key,value,type='text',attrs='')=>`<label class="field">${caption}<input name="${key}" type="${type}" value="${esc(value)}" ${attrs}></label>`;
 const numberField=(caption,key,value,min=.1)=>field(caption,key,Number(value.toFixed(4)),'number',`min="${min}" max="1000" step="0.0001" required`);
 const metric=(label,value)=>`<div class="metric"><span>${label}</span><b>${value}</b></div>`;
+function speciesPicker(o){
+  const choices=Object.entries(garden.species).filter(([,v])=>v.kind===o.kind);
+  return `<label class="field">Вид рослини<select name="species">
+    <option value="">${settings[o.kind][0]} без уточнення</option>
+    ${choices.map(([key,v])=>`<option value="${key}" ${key===o.species?'selected':''}>${v.name}</option>`).join('')}
+  </select></label>`;
+}
+function plantColors(o){
+  const current=o.color?.toLowerCase();
+  const buttons=plantPalette.map(([name,color])=>
+    `<button class="swatch" data-tint="${color}" style="--tint:${color}" title="${name}" aria-label="${name}" aria-pressed="${current===color}">${icon('Check')}</button>`).join('');
+  return `<div class="plantColors" role="group" aria-label="Колір рослини">
+    <div class="paletteHead">Колір рослини<button data-tint="" ${current?'':'disabled'}>Скинути</button></div>
+    <div class="swatches">${buttons}</div>
+    <label class="customTint"><input name="color" type="color" value="${current||plantPalette[1][1]}">Власний колір</label>
+  </div>`;
+}
 function details(){
   const o=byId(selected),el=$('details');
   $('list').hidden=!!o;el.hidden=!o;
   if(!o){el.innerHTML='';return}
   let html=`<div class="panelHead"><button data-action="back" title="До списку">${icon('ArrowLeft')}</button><h2>${edit?'Властивості':'Про об’єкт'}</h2><button data-action="close" title="Закрити">${icon('X')}</button></div>`;
   if(sitePlan())html+='<button class="outlined" data-action="focus">'+icon('Maximize')+'Наблизити об’єкт</button>';
-  html+=`<div class="titleRow">${badge(o.kind)}<h3>${esc(edit?settings[o.kind][0]:o.name)}</h3></div>`;
+  html+=`<div class="titleRow">${itemBadge(o)}<h3>${esc(edit?settings[o.kind][0]:o.name)}</h3></div>`;
   html+=`<div id="objectMetrics" data-object="${o.id}">${objectMetrics(o)}</div>`;
   if(!edit){
     html+=`<p class="note">${esc(o.note)}</p><button class="outlined" data-action="edit">${icon('Pencil')}Редагувати</button>`;
@@ -505,6 +585,8 @@ function details(){
     const b=box(o);
     html+=field(o.kind==='text'?'Текст':'Назва','name',o.name,'text','maxlength="120" required')+
       `<label class="field">Опис<textarea name="note" maxlength="2000" placeholder="Додаткова інформація">${esc(o.note)}</textarea></label>`;
+    if(roundObject(o))html+=speciesPicker(o);
+    if(plantKinds.has(o.kind))html+=plantColors(o);
     if(o.kind==='vine')html+=field('Кількість кущів','count',o.count,'number','min="2" max="500" step="1" required');
     if(o.kind==='road')html+=numberField('Ширина дороги, м','weight',o.weight)+
       `<label class="check"><input type="checkbox" name="markings" ${o.markings!==false?'checked':''}> Осьова розмітка</label>`;
@@ -516,7 +598,7 @@ function details(){
     html+='<div class="keyHint">Стрілки — 10 см · Shift + стрілки — 1 м</div>';
     if(o.points)html+='<p class="note">Перетягуйте круглі маркери, щоб змінювати форму.</p>';
     if(o.kind==='area'||o.kind==='rect')html+=`<label class="check"><input type="checkbox" name="paved" ${o.paved?'checked':''}> Покриття з плитки</label>`;
-    if(o.color&&!o.paved)html+=field('Колір','color',o.color,'color');
+    if(o.color&&!o.paved&&!plantKinds.has(o.kind))html+=field('Колір','color',o.color,'color');
     if(o.kind!=='text')html+=`<label class="check"><input type="checkbox" name="showLabel" ${o.showLabel!==false?'checked':''}> Підпис на плані</label>`;
     html+=`<div class="buttonRow"><button class="outlined wide" data-action="copy">${icon('Copy')}Копія</button><button class="outlined danger" data-action="delete" title="Видалити">${icon('Trash2')}</button></div>`;
     html+='<div class="buttonRow"><button class="primary wide" data-action="done">Готово</button></div>';
@@ -535,6 +617,12 @@ function sizeText(o){
 }
 // Preview a numeric change without committing partial keyboard input to history.
 function applyField(o,key,value){
+  if(key==='species'){
+    const previous=garden.species[o.species]?.name||settings[o.kind][0];
+    if(value)o.species=value;else delete o.species;
+    if(o.name===previous)o.name=garden.species[value]?.name||settings[o.kind][0];
+    return true;
+  }
   if(/^[xy]\d+$/.test(key)){
     o.points[+key.slice(1)][key[0]==='x'?0:1]=value;
     if(!validLine(o.points))return false;
@@ -593,7 +681,7 @@ $('details').onchange=e=>{
   if(!applyField(o,key,value)){project=before;details();toast(openLine(o)?'Сусідні точки лінії мають бути різними':'Перевірте розміри контуру');return}
   record(before);redrawObject(o);list();
   if(input.type==='number')input.dataset.initial=input.value;
-  if(key==='paved')details();
+  if(key==='paved'||key==='species'||key==='color'&&plantKinds.has(o.kind))details();
 };
 $('details').addEventListener('focusout',resetPreview);
 function removeSelected(){
@@ -607,6 +695,15 @@ function duplicate(){
   change(()=>{project.objects.push(o);selected=o.id});
 }
 $('details').onclick=e=>{
+  const swatch=e.target.closest('[data-tint]');
+  if(swatch&&edit){
+    const o=byId(selected),color=swatch.dataset.tint;
+    if(!o||!plantKinds.has(o.kind)||o.color===color)return;
+    const before=copy(project);
+    if(color)o.color=color;else delete o.color;
+    record(before);redrawObject(o);list();details();
+    return;
+  }
   switch(e.target.closest('button')?.dataset.action){
     case 'focus':{
       const o=byId(selected),b=box(o),pad=Math.max(1.5,Math.max(b.w,b.h)*.15)+(o.kind==='road'?o.weight/2:0);
@@ -621,15 +718,30 @@ $('details').onclick=e=>{
     case 'close':case 'done':select(null);break;
   }
 };
-$('query').oninput=list;
+$('query').oninput=()=>{searchCollapsed.clear();list();$('rows').scrollTop=0};
 $('rows').onclick=e=>{
+  const header=e.target.closest('[data-category]');
+  if(header){
+    const key=header.dataset.category;
+    const open=header.getAttribute('aria-expanded')!=='true';
+    header.setAttribute('aria-expanded',open);
+    $('section-'+key).hidden=!open;
+    if($('query').value.trim()){
+      if(open)searchCollapsed.delete(key);else searchCollapsed.add(key);
+    }else categoryOpen.set(key,open);
+    return;
+  }
   const id=e.target.closest('.row')?.dataset.row;
   if(!id)return;
   if(e.target.closest('.see')){
     const objects=Object.hasOwn(siteGroups,id)?members(id):[byId(id)];
     const hide=objects.some(o=>!o.hidden);
     change(()=>objects.forEach(o=>o.hidden=hide));
-  }else if(Object.hasOwn(siteGroups,id)){groupOpen.has(id)?groupOpen.delete(id):groupOpen.add(id);list()}
+  }else if(Object.hasOwn(siteGroups,id)){
+    const state=$('query').value.trim()?searchCollapsed:groupOpen;
+    if(state.has(id))state.delete(id);else state.add(id);
+    list();
+  }
   else{
     const o=byId(id);
     if(o.hidden)change(()=>{o.hidden=false});
@@ -669,7 +781,9 @@ function place(p,double=false){
       sizeText(o);add(o);
     });
   }else if(tool.startsWith('put:')){
-    const o=make(tool.slice(4));if(o.w){o.x=snap(p[0]-o.w/2);o.y=snap(p[1]-o.h/2)}
+    const key=tool.slice(4),preset=garden.species[key];
+    const o=preset?make(preset.kind,{species:key,name:preset.name,w:preset.diameter,h:preset.diameter}):make(key);
+    if(o.w){o.x=snap(p[0]-o.w/2);o.y=snap(p[1]-o.h/2)}
     if(landscape(o))o.points=landscapeOutlines[o.kind].map(([x,y])=>[snap(p[0]+x),snap(p[1]+y)]);
     if(plant(o))o.showLabel=false;
     if(o.kind==='raised')o.group='raised';
@@ -822,10 +936,11 @@ function popup(button,entries){
   popup.anchor=button;
   menu.innerHTML=entries.map((entry,i)=>{
     if(!entry)return '<div class="divider"></div>';
-    const [name,title,,checked]=entry;
+    const [name,title,,checked,species]=entry;
+    if(species)return `<button class="speciesOption" data-index="${i}">${speciesIcon(species)}${title}<small>Ø ${num(garden.species[species].diameter)} м</small></button>`;
     return `<button data-index="${i}">${icon(name)}${title}${checked?'<span class="end">'+icon('Check')+'</span>':''}</button>`;
   }).join('');
-  menu.hidden=false;
+  menu.hidden=false;menu.scrollTop=0;
   const r=button.getBoundingClientRect(),toolbar=button.closest('#tools')&&innerWidth>620;
   menu.style.left=clamp(toolbar?r.right+14:r.left,8,innerWidth-menu.offsetWidth-8)+'px';
   menu.style.top=clamp(toolbar?r.top:r.bottom+9,8,innerHeight-menu.offsetHeight-8)+'px';
@@ -838,6 +953,19 @@ function popup(button,entries){
 document.addEventListener('pointerdown',e=>{
   if(!menu.contains(e.target)&&!popup.anchor?.contains(e.target))menu.hidden=true;
 });
+function plantMenu(button){
+  popup(button,[
+    ['ArrowLeft','Усі об’єкти',()=>insertMenu(button)],null,
+    ...Object.entries(garden.species).map(([key,v])=>[null,v.name,()=>setTool('put:'+key),false,key])
+  ]);
+}
+function insertMenu(button){
+  const kinds=['road','redline','house','deck','pool','parking','beds','tree',...Object.keys(siteKinds)];
+  popup(button,[
+    ['Leaf','Рослини<span class="end submenu">'+icon('ChevronDown')+'</span>',()=>plantMenu(button)],null,
+    ...kinds.map(k=>[settings[k][1],settings[k][0],()=>setTool(polylineKind(k)?k:'put:'+k)])
+  ]);
+}
 $('tools').onclick=e=>{
   const button=e.target.closest('button');
   if(!button)return;
@@ -853,7 +981,7 @@ $('tools').onclick=e=>{
     },sitePlan()?surveyVisible():showSize],
     ...(sitePlan()?[['MapPin','Висотні позначки',()=>{showLevels=!showLevels;layout()},showLevels]]:[])
   ]);
-  else if(t==='insert')popup(button,['road','redline','house','deck','pool','parking','beds','tree',...Object.keys(siteKinds)].map(k=>[settings[k][1],settings[k][0],()=>setTool(polylineKind(k)?k:'put:'+k)]));
+  else if(t==='insert')insertMenu(button);
   else setTool(t===tool?'select':t);
 };
 function showForm(title,body,submit,action){
@@ -873,7 +1001,7 @@ function openProject(id,next=null,startEditing=false){
   const entry=projects.get(id);
   project=next||entry.plan;
   undo=entry?.undo||[];redo=entry?.redo||[];
-  selected=null;groupOpen=new Set();$('query').value='';
+  selected=null;groupOpen=new Set();categoryOpen.clear();searchCollapsed.clear();$('query').value='';
   setMode(startEditing);fit();render();
   if(mobile())hidePanel(true);
   save(!!next);
@@ -969,6 +1097,7 @@ $('help').onclick=()=>showForm('Як працювати з планом',`
   <p><b>Сітка.</b> Клітинка дорівнює 10 × 10 см. Темніші лінії йдуть через 1 м. Колесо миші або два пальці змінюють масштаб. Для переміщення затисніть пробіл або виберіть руку.</p>
   <p><b>Перегляд.</b> Наведіть курсор на об’єкт або торкніться його для деталей. Лінійка вимірює відстань між двома точками.</p>
   <p><b>Редагування.</b> Виберіть інструмент і позначте точки. Замкніть область натисканням на першу вершину або Enter. Рухайте об’єкти чи їхні маркери. Кнопка «+» додає готові об’єкти.</p>
+  <p><b>Рослини.</b> Через «+» → «Рослини» додайте рослину з бібліотеки або виберіть наявну на плані чи в списку. У режимі редагування оберіть один із восьми відтінків або власний колір. «Скинути» повертає природні кольори.</p>
   <p><b>Дорога.</b> Натисніть «+» і виберіть «Дорога». Позначте дві або більше точок осі й натисніть Enter або галочку. Початкова ширина — 6 м. У властивостях можна змінити її та вимкнути осьову розмітку.</p>
   <p><b>Червона лінія.</b> Натисніть «+», виберіть «Червона лінія» і позначте послідовно точки. Завершіть подвійним натисканням, галочкою або Enter. Усі відрізки утворюють один об’єкт.</p>
   <p>Під час редагування довжини сторін показано в метрах. Виберіть об’єкт для детальних вимірів. Розміри оновлюються під час зміни форми. Їх можна приховати в меню сітки.</p>
