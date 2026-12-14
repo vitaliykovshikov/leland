@@ -198,9 +198,16 @@ function tintPlant(art,color){
   }
   return `<g filter="url(#${id})">${art}</g>`;
 }
-function artwork(o){
-  const art=baseArtwork(o);
-  return plantKinds.has(o.kind)&&!['beds','flower','raised','orchard'].includes(o.kind)?tintPlant(art,o.color):art;
+function treeShadow(o,data){
+  const radians=northAngle(data)*Math.PI/180;
+  const rx=o.w/2,ry=o.h/2,offset=.26*rx;
+  const dx=precise(offset*Math.sin(radians)),dy=precise(-offset*Math.cos(radians));
+  return `<ellipse class="treeShadow" cx="${o.x+rx}" cy="${o.y+ry}" rx="${rx}" ry="${ry}" transform="translate(${dx} ${dy})" fill="#354829" opacity=".18" pointer-events="none"/>`;
+}
+function artwork(o,data=project){
+  let art=baseArtwork(o);
+  if(plantKinds.has(o.kind)&&!['beds','flower','raised','orchard'].includes(o.kind))art=tintPlant(art,o.color);
+  return o.kind==='tree'?treeShadow(o,data)+art:art;
 }
 function baseArtwork(o){
   const {kind,x,y,w,h,color}=o;
@@ -216,7 +223,7 @@ function baseArtwork(o){
   if(kind==='text')return `<text x="${x}" y="${y+h*.8}" fill="${color}" font-size="${h}" font-weight="600">${esc(o.name)}</text>`;
   if(kind==='path'||o.paved)return path(shape(o),'url(#pavers)','stroke="#a6a08e" stroke-width=".045"');
   if(kind==='area'||kind==='rect')return path(shape(o),color,`stroke="${color}" stroke-width=".06" fill-opacity=".55" stroke-linejoin="round"`);
-  if(kind==='tree')return `<g transform="translate(${x+w/2} ${y+h/2}) scale(${w/2} ${h/2})">${garden.path('M-1,0a1,1 0 1 0 2,0a1,1 0 1 0 -2,0','#354829','opacity=".18" transform="translate(.17 .2)"')}${use('tree'+(o.variant||0),0,0)}</g>`;
+  if(kind==='tree')return `<g transform="translate(${x+w/2} ${y+h/2}) scale(${w/2} ${h/2})">${use('tree'+(o.variant||0),0,0)}</g>`;
   return `<use href="#sym-${kind}" transform="translate(${x} ${y}) scale(${w/width} ${h/height})"/>`;
 }
 function visibleItems(data){
@@ -298,11 +305,26 @@ function dimension(length,x,y,angle){
     <path d="M-4 4L4 -4M${d-4} 4l8 -8" stroke-width="1.5"/>
     <text x="${d/2}" y="4.5" text-anchor="middle" font-size="14" font-weight="550" stroke="none" fill="#39473e">${t}</text></g>`;
 }
-function layout(){
+// An anchor ties an exact, unsnapped plan point to a pixel in the visible stage.
+const planPoint=([x,y])=>[(x-tx)/s,(y-ty)/s];
+const midpoint=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+const stageCenter=()=>[stage.clientWidth/2,stage.clientHeight/2];
+let lastCenter=null;
+function layout(anchor){
   const {w,h}=project,W=stage.clientWidth,H=stage.clientHeight;
+  if(anchor===undefined&&lastCenter&&(lastCenter[0]!==W/2||lastCenter[1]!==H/2)&&
+     (zoom!==1||pan[0]||pan[1])){
+    anchor={point:planPoint(lastCenter),pixel:stageCenter()};
+  }
+  lastCenter=[W/2,H/2];
   const small=W<=620, side=small?56:Math.min(205,Math.max(180,W*.18)),vertical=small?208:Math.min(200,Math.max(168,H*.21));
   s=Math.max(.05,Math.min((W-(sitePlan()?50:side))/w,(H-(sitePlan()?(small?166:102):vertical))/h)*zoom);
-  tx=(W-w*s)/2+pan[0]+(small?10:16);ty=(H-h*s)/2+pan[1]+(sitePlan()?-20:small?6:0);
+  const left=(W-w*s)/2+(small?10:16),top=(H-h*s)/2+(sitePlan()?-20:small?6:0);
+  if(anchor){
+    const {point,pixel}=anchor;
+    pan=[pixel[0]-point[0]*s-left,pixel[1]-point[1]*s-top];
+  }
+  tx=left+pan[0];ty=top+pan[1];
   $('world').setAttribute('transform',`translate(${tx} ${ty}) scale(${s})`);
   const grid=(id,step,x,y,minor,major)=>{
     let d='';
@@ -422,17 +444,11 @@ function travel(back){
   if(!byId(selected))selected=null;
   setTool('select');save();render();
 }
-function fit(){zoom=1;pan=[0,0];layout()}
-function setZoom(factor,pivot){
-  const old=zoom;
+function fit(){zoom=1;pan=[0,0];layout(null)}
+function setZoom(factor,pivot=stageCenter(),target=pivot){
+  const point=planPoint(pivot);
   zoom=clamp(zoom*factor,.25,Math.max(12,project.w/2,project.h/2));
-  if(pivot){
-    pan[0]+=(pivot[0]-tx)*(1-zoom/old);
-    pan[1]+=(pivot[1]-ty)*(1-zoom/old);
-  }else{
-    pan=pan.map(v=>v*zoom/old);
-  }
-  clearHover();layout();
+  clearHover();layout({point,pixel:target});
 }
 function hidePanel(hidden){
   document.body.classList.toggle('collapsed',hidden);layout();
@@ -814,8 +830,7 @@ function screenPos(e){
   return [e.clientX-r.x,e.clientY-r.y];
 }
 function pos(e){
-  const [x,y]=screenPos(e);
-  return [snap((x-tx)/s),snap((y-ty)/s)];
+  return planPoint(screenPos(e)).map(snap);
 }
 function updateObject(o,original,p){
   Object.assign(o,copy(original));
@@ -858,7 +873,7 @@ plan.onpointerdown=e=>{
   if(pointers.size>1){
     stopDrag(true);
     const [a,b]=pointers.values();
-    drag={type:'pinch',d:distance(a,b)};return;
+    drag={type:'pinch',d:distance(a,b),center:midpoint(a,b)};return;
   }
   clearHover();
   const item=e.target.closest('[data-id]')?.dataset.id;
@@ -882,9 +897,9 @@ plan.onpointermove=e=>{
   }
   if(drag.type==='pinch'){
     const [a,b]=pointers.values();if(!b)return;
-    const d=distance(a,b);
-    if(drag.d)setZoom(d/drag.d,[(a[0]+b[0])/2,(a[1]+b[1])/2]);
-    drag.d=d;return;
+    const d=distance(a,b),center=midpoint(a,b);
+    if(drag.d&&d)setZoom(d/drag.d,drag.center,center);
+    drag.d=d;drag.center=center;return;
   }
   if(distance(screen,drag.screen)>3)drag.moved=true;
   if(!drag.moved)return;
@@ -924,7 +939,8 @@ $('instruction').onclick=e=>{
 };
 $('plus').onclick=()=>setZoom(1.25);
 $('minus').onclick=()=>setZoom(.8);
-$('percent').onclick=$('fit').onclick=fit;
+$('percent').onclick=()=>setZoom(1/zoom);
+$('fit').onclick=fit;
 $('view').onclick=()=>setMode(false);
 $('edit').onclick=()=>setMode(true);
 $('openPanel').onclick=()=>hidePanel(false);
@@ -1029,8 +1045,9 @@ function projectForm(blank=false){
       const north=+data.north;
       if(blank)addProject({version:1,name,w,h,north,objects:[]},true);
       else{
+        const resized=w!==project.w||h!==project.h;
         change(()=>Object.assign(project,{name:uniqueName(name,activeId),w,h,north}));
-        fit();
+        if(resized)fit();
       }
       if(mobile())hidePanel(true);
     });
@@ -1041,7 +1058,7 @@ function copyProject(){
     'Зберегти',data=>addProject({...copy(project),name:data.name},true));
 }
 function projectPreview(data){
-  const layers=visibleItems(data).map(artwork).join('');
+  const layers=visibleItems(data).map(o=>artwork(o,data)).join('');
   return `<svg class="miniPlan" aria-hidden="true" viewBox="0 0 ${data.w} ${data.h}">
     ${rect(0,0,data.w,data.h,'#fafcf9',0,'stroke="#728572" stroke-width="1.5" vector-effect="non-scaling-stroke"')}
     ${layers}</svg>`;
@@ -1094,7 +1111,7 @@ $('upload').onchange=async e=>{
 $('help').onclick=()=>showForm('Як працювати з планом',`
   <p>Натисніть назву проєкту вгорі, щоб переглянути збережені плани, створити новий проєкт, зробити копію або імпортувати JSON.</p>
   <p>Для імпортованих планів із відступами кнопки внизу наближають окремі зони. У меню сітки вмикаються відступи й висотні позначки з PDF. Це вихідні виміри, які не змінюються при переміщенні об’єктів.</p>
-  <p><b>Сітка.</b> Клітинка дорівнює 10 × 10 см. Темніші лінії йдуть через 1 м. Колесо миші або два пальці змінюють масштаб. Для переміщення затисніть пробіл або виберіть руку.</p>
+  <p><b>Сітка.</b> Клітинка дорівнює 10 × 10 см. Темніші лінії йдуть через 1 м. Коліщатко змінює масштаб навколо курсора, а жест двома пальцями — між дотиками. Кнопки «+» і «−» зберігають центр видимої області. Клавіша 0 вміщує весь план. Для переміщення затисніть пробіл або виберіть руку.</p>
   <p><b>Перегляд.</b> Наведіть курсор на об’єкт або торкніться його для деталей. Лінійка вимірює відстань між двома точками.</p>
   <p><b>Редагування.</b> Виберіть інструмент і позначте точки. Замкніть область натисканням на першу вершину або Enter. Рухайте об’єкти чи їхні маркери. Кнопка «+» додає готові об’єкти.</p>
   <p><b>Рослини.</b> Через «+» → «Рослини» додайте рослину з бібліотеки або виберіть наявну на плані чи в списку. У режимі редагування оберіть один із восьми відтінків або власний колір. «Скинути» повертає природні кольори.</p>
@@ -1104,9 +1121,16 @@ $('help').onclick=()=>showForm('Як працювати з планом',`
   <p>У режимі редагування виберіть об’єкт і натисніть стрілку для переміщення на 10 см. Shift зі стрілкою переміщує на 1 м.</p>
   <p>Esc — скасувати побудову. Delete — видалити. Ctrl або ⌘ + Z — скасувати зміну.</p>
   <p><b>Збереження.</b> Кожен план зберігається автоматично в цьому браузері. Для ручного збереження натисніть Ctrl або ⌘ + S. Для резервної копії або перенесення використовуйте «Експорт» → «Проєкт JSON».</p>`);
+function exportTimestamp(date=new Date()){
+  const pad=n=>String(n).padStart(2,'0');
+  const day=[date.getFullYear(),date.getMonth()+1,date.getDate()].map(pad).join('-');
+  const time=[date.getHours(),date.getMinutes(),date.getSeconds()].map(pad).join('-');
+  return day+'_'+time;
+}
 function download(blob,ext){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download=project.name+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  const suffix=ext==='json'?'_'+exportTimestamp():'';
+  a.download=project.name+suffix+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
 async function exportImage(png){
   const svg=plan.cloneNode(true),k=Math.min(90,3100/Math.max(project.w,project.h));

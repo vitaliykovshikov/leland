@@ -160,9 +160,7 @@ function focusBox(x,y,w,h){
   const W=stage.clientWidth,H=stage.clientHeight;
   fit();
   zoom=clamp(Math.min((W-60)/w,(H-156)/h)/s,1,Math.max(12,project.w/2,project.h/2));
-  layout();
-  pan=[W/2-tx-s*(x+w/2),H/2-ty-s*(y+h/2)];
-  layout();
+  layout({point:[x+w/2,y+h/2],pixel:[W/2,H/2]});
 }
 // Angles run clockwise from the top of the drawing. Legacy survey files
 // used a north arrow 92.25 degrees to the left of vertical.
