@@ -30,10 +30,68 @@ const siteGroups={
   walks:['Доріжки','walk'],fruit:['Дерева садка','tree'],plants:['Насадження','borderPlants'],
   smallplants:['Кущі й квіти','shrub'],context:['Орієнтири','parcel']
 };
+// Remove hand jitter while keeping the ends and significant bends editable.
+// Iterative Ramer–Douglas–Peucker avoids recursion on long pen strokes.
+function simplifyWalk(samples,tolerance){
+  const end=samples.length-1;
+  if(end<2)return samples;
+  const keep=new Set([0,end]),stack=[[0,end]];
+  while(stack.length){
+    const [start,finish]=stack.pop();
+    const [x,y]=samples[start],dx=samples[finish][0]-x,dy=samples[finish][1]-y;
+    const length2=dx*dx+dy*dy;
+    let best=tolerance*tolerance,split=-1;
+    for(let i=start+1;i<finish;i++){
+      const a=samples[i][0]-x,b=samples[i][1]-y;
+      const t=length2?clamp((a*dx+b*dy)/length2,0,1):0;
+      const error=(a-dx*t)**2+(b-dy*t)**2;
+      if(error>best){best=error;split=i}
+    }
+    if(split!==-1){
+      keep.add(split);
+      stack.push([start,split],[split,finish]);
+    }
+  }
+  return samples.filter((_,i)=>keep.has(i));
+}
 function walkPath(o){
-  const {w,h}=o;
-  const curve=o.curve||[['m',[.25,0]],['c',[.25,.65],[.75,.35],[.75,1]]];
-  return curve.map(([cmd,...points])=>cmd.toUpperCase()+points.map(([a,b])=>[a*w,b*h]).join(' ')).join('');
+  if(!o.points){
+    // The original survey stores normalized cubic segments inside a bounding box.
+    const curve=o.curve||[['m',[.25,0]],['c',[.25,.65],[.75,.35],[.75,1]]];
+    return curve.map(([cmd,...points])=>cmd.toUpperCase()+points.map(([a,b])=>[o.x+a*o.w,o.y+b*o.h]).join(' ')).join('');
+  }
+  const p=o.points;
+  if(!o.smooth||p.length<3)return pointsPath(p,false);
+  // Interpolate the handles. Limit each tangent by the shorter adjacent span.
+  const tangents=p.map((v,i)=>{
+    const a=p[i-1]||v,b=p[i+1]||v;
+    const k=Math.min(distance(v,a)||Infinity,distance(v,b)||Infinity)/(3*distance(a,b));
+    return Number.isFinite(k)?[(b[0]-a[0])*k,(b[1]-a[1])*k]:[0,0];
+  });
+  const handle=(i,sign)=>p[i].map((v,j)=>precise(v+sign*tangents[i][j]));
+  return 'M'+p[0]+p.slice(1).map((v,i)=>'C'+handle(i,1)+' '+handle(i+1,-1)+' '+v).join('');
+}
+function walkArt(o,preview=false){
+  const d=walkPath(o);
+  const stroke=(color,w,extra='')=>path(d,'none',`stroke="${color}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="${o.points?'round':'butt'}" ${extra}`);
+  return stroke('#a79982',o.weight+.04)+stroke(o.color||'#e4d8c2',o.weight)+
+    (preview?stroke('#17684b',1.5/s,`stroke-dasharray="${5/s} ${4/s}"`):
+      stroke('transparent',10,'vector-effect="non-scaling-stroke"'));
+}
+function walkGeometry(o){
+  const curve=document.createElementNS('http://www.w3.org/2000/svg','path');
+  curve.setAttribute('d',walkPath(o));
+  return curve;
+}
+function editableWalkPoints(o){
+  if(o.points)return o.points;
+  const curve=walkGeometry(o),length=curve.getTotalLength();
+  const count=clamp(Math.ceil(length/.1),2,4096);
+  const samples=Array.from({length:count+1},(_,i)=>{
+    const {x,y}=curve.getPointAtLength(length*i/count);
+    return [precise(x),precise(y)];
+  });
+  return simplifyWalk(samples,.015);
 }
 function landscapeSymbol(o){
   const b=box(o);
@@ -67,10 +125,7 @@ function siteSymbol(o){
         return use('bush0',a+(c-a)*t,b+(d-b)*t,.19);
       })+path(shape(o),'none','stroke="transparent" stroke-width="8" vector-effect="non-scaling-stroke"');
     }
-    case 'walk':{
-      const d=walkPath(o);
-      art=line(d,'#a79982',o.weight+.04)+line(d,o.color||'#e4d8c2',o.weight);break;
-    }
+    case 'walk':return walkArt(o);
     case 'pond':
       art=box('url(#water)','#418893',.04)+rect(.04,.04,w-.08,h-.08,'url(#ripples)',.03,'opacity=".8"');break;
     case 'entry':art=box('#e8dec9');break;

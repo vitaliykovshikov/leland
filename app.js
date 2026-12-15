@@ -71,12 +71,13 @@ function validate(data){
     if(o.originalColor!=null&&(!o.color||typeof o.originalColor!=='string'||!/^#[0-9a-f]{6}$/i.test(o.originalColor)))throw Error();
     if(o.group&&(!Object.hasOwn(siteGroups,o.group)||typeof o.group!=='string'))throw Error();
     if(o.kind==='walk'){
+      if((o.smooth!=null&&typeof o.smooth!=='boolean')||(o.points&&o.curve))throw Error();
       if(!size(o.weight)||o.curve&&(!Array.isArray(o.curve)||!o.curve.every(c=>Array.isArray(c)&&['m','l','c'].includes(c[0])&&c.length===(c[0]==='c'?4:2)&&c.slice(1).every(point))))throw Error();
     }
     if(typeof o.kind!=='string'||!Object.hasOwn(settings,o.kind)||typeof o.name!=='string'||typeof o.note!=='string'||typeof o.id!=='string'||!/^o\d+$/.test(o.id)||ids.has(o.id)||
        !validNum(o.x)||!validNum(o.y)||o.label&&!point(o.label)||o.color!=null&&(typeof o.color!=='string'||!/^#[0-9a-f]{6}$/i.test(o.color))||o.variant!=null&&![0,1,2,3].includes(o.variant))throw Error();
     ids.add(o.id);
-    if(polylineKind(o.kind)){
+    if(polylineKind(o.kind)||o.kind==='walk'&&o.points){
       if(o.kind==='road'&&(!size(o.weight)||o.markings!=null&&typeof o.markings!=='boolean'))throw Error();
       if(!Array.isArray(o.points)||!o.points.every(point)||!validLine(o.points))throw Error();
     }else if(landscape(o)||['area','line','path','vine','parcel','concrete'].includes(o.kind)){
@@ -132,7 +133,8 @@ function members(id){
   return project.objects.filter(o=>groupOf(o)===id&&(all||matchesSearch(o,q)));
 }
 const segment=o=>o.kind==='line'||o.kind==='vine';
-const openLine=o=>segment(o)||polylineKind(o.kind);
+const drawnWalk=o=>o.kind==='walk'&&Array.isArray(o.points);
+const openLine=o=>segment(o)||polylineKind(o.kind)||drawnWalk(o);
 function validLine(points){
   return points.length>=2&&points.every((p,i)=>!i||distance(points[i-1],p)>.001);
 }
@@ -269,6 +271,10 @@ function drawEdge(){
     (sitePlan()?'':rect(0,0,w,h,'none',0,'stroke="#53674b" stroke-width="1.7" vector-effect="non-scaling-stroke" pointer-events="none"'));
 }
 function anchor(o){
+  if(drawnWalk(o)){
+    const curve=walkGeometry(o),p=curve.getPointAtLength(curve.getTotalLength()/2);
+    return [p.x,p.y];
+  }
   if(polylineKind(o.kind)){
     const [a,b]=labelEdge(o);
     return [(a[0]+b[0])/2,(a[1]+b[1])/2];
@@ -384,7 +390,7 @@ function itemBadge(o){
   return o.species?`<span class="badge">${speciesIcon(o.species,o.color)}</span>`:badge(o.kind,o.color);
 }
 function row(o,expanded=false){
-  return `<div class="row ${o.hidden?'off':''}" data-row="${o.id}"><button class="rowMain" ${o.qty?'aria-expanded="'+expanded+'"':''}>${itemBadge(o)}<span class="rowName"><span class="cut">${esc(o.name)}</span>${edit&&!o.qty&&!roundObject(o)&&!openLine(o)?'<small class="cut">'+sizeDescription(o)+'</small>':''}</span><span class="amount">${o.qty!=null?o.qty+' шт.':amount(o)}</span>${o.qty?icon('ChevronDown'):''}</button>
+  return `<div class="row ${o.hidden?'off':''}" data-row="${o.id}"><button class="rowMain" ${o.qty?'aria-expanded="'+expanded+'"':''}>${itemBadge(o)}<span class="rowName"><span class="cut">${esc(o.name)}</span>${edit&&!o.qty&&!roundObject(o)&&(!openLine(o)||drawnWalk(o))?'<small class="cut">'+sizeDescription(o)+'</small>':''}</span><span class="amount">${o.qty!=null?o.qty+' шт.':amount(o)}</span>${o.qty?icon('ChevronDown'):''}</button>
    <button class="see" title="${o.hidden?'Показати':'Приховати'}" aria-label="${o.hidden?'Показати':'Приховати'} ${esc(o.name)}">${icon(o.hidden?'EyeOff':'Eye')}</button></div>`;
 }
 function list(){
@@ -501,7 +507,7 @@ function setMode(next){
   setTool('select');details();list();layout();
 }
 function setTool(name){
-  tool=name;draft=[];cursor=null;clearHover();menu.hidden=true;
+  tool=name;draft=[];cursor=null;walkExtension=null;place.last=null;clearHover();menu.hidden=true;
   if(isDrawing()){
     selected=null;details();
     if(mobile())hidePanel(true);
@@ -511,7 +517,7 @@ function setTool(name){
   plan.classList.toggle('panning',tool==='hand'||space);
   const buttons=[
     ['select','MousePointer2','Вибір (V)'],['hand','Hand','Переміщення плану (H)'],['ruler','Ruler','Виміряти відстань (M)'],
-    ...(edit?[null,['line','MoveRight','Лінія (L)'],['rect','RectangleHorizontal','Прямокутник (R)'],['area','Pentagon','Область (A)'],['text','Type','Текст (T)'],['insert','Plus','Додати об’єкт']]:[]),
+    ...(edit?[null,['line','MoveRight','Лінія (L)'],['walk','Route','Намалювати доріжку (W)'],['rect','RectangleHorizontal','Прямокутник (R)'],['area','Pentagon','Область (A)'],['text','Type','Текст (T)'],['insert','Plus','Додати об’єкт']]:[]),
     null,['grid','Grid3x3','Сітка й відображення']
   ];
   $('tools').innerHTML=buttons.map(b=>b?`<button data-tool="${b[0]}" class="${tool===b[0]||b[0]==='insert'&&(tool.startsWith('put:')||polylineKind(tool))?'active':''}" aria-label="${b[2]}" title="${b[2]}">${icon(b[1])}</button>`:'<div class="divider"></div>').join('');
@@ -519,6 +525,7 @@ function setTool(name){
 }
 function instruction(){
   const msg={
+    walk:walkExtension?'Продовжіть від позначеного кінця. Потягніть або ставте точки.':'Ведіть мишею чи пальцем або ставте точки й натисніть Enter',
     road:'Позначте точки осі дороги. Завершіть подвійним натисканням або Enter',
     redline:'Позначте точки червоної лінії. Завершіть подвійним натисканням або Enter',
     ruler:'Виберіть дві точки для вимірювання',line:'Позначте початок і кінець лінії',rect:'Позначте два протилежні кути',
@@ -526,7 +533,7 @@ function instruction(){
     text:'Виберіть місце для тексту'
   }[tool]||(tool.startsWith('put:')?'Вкажіть центр об’єкта на плані':'');
   $('instruction').hidden=!msg;
-  $('instruction').innerHTML=msg+((tool==='area'&&draft.length>=3||polylineKind(tool)&&draft.length>=2)?'<button id="finish" title="Завершити">'+icon('Check')+'</button>':'')+'<button id="cancelTool" title="Вийти (Esc)">'+icon('X')+'</button>';
+  $('instruction').innerHTML=msg+((tool==='area'&&draft.length>=3||(tool==='walk'||polylineKind(tool))&&draft.length>=2)?'<button id="finish" title="Завершити">'+icon('Check')+'</button>':'')+'<button id="cancelTool" title="Вийти (Esc)">'+icon('X')+'</button>';
 }
 function handle([x,y],index,first=false){
   return `<circle cx="${x}" cy="${y}" r="${(first?6:4.6)/s}" fill="white" stroke="#196f4e" stroke-width="${2/s}" data-index="${index}"/>`;
@@ -534,6 +541,10 @@ function handle([x,y],index,first=false){
 function highlight(o,active){
   const stroke=`stroke="${active?'#116a47':'#21815c'}" stroke-width="${2.3/s}" stroke-linejoin="round" fill-opacity=".16" pointer-events="none"`;
   if(roundObject(o))return `<ellipse cx="${o.x+o.w/2}" cy="${o.y+o.h/2}" rx="${o.w/2}" ry="${o.h/2}" fill="#40b86c" ${stroke}/>`;
+  if(o.kind==='walk'){
+    const d=walkPath(o);
+    return path(d,'none',`stroke="#30b979" stroke-opacity=".38" stroke-width="${o.weight}" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"`)+path(d,'none',stroke);
+  }
   if(o.kind==='road')return path(shape(o),'none',`stroke="#30b979" stroke-opacity=".38" stroke-width="${o.weight}" stroke-linejoin="round" pointer-events="none"`)+path(shape(o),'none',stroke);
   if(o.kind==='borderPlants'&&!active)return `<use href="#sym-borderPlants" transform="translate(${o.x} ${o.y}) scale(${o.w/30} ${o.h/20})" opacity=".5" style="filter:brightness(1.4)" pointer-events="none"/>`;
   return path(shape(o),openLine(o)?'none':'#45b980',stroke);
@@ -548,6 +559,10 @@ function drawOverlay(){
     if(edit&&tool==='select'){
       html+=(o.points||corners(o)).map((p,i)=>handle(p,i)).join('');
     }
+  }
+  if(tool==='walk'){
+    $('overlay').innerHTML=walkOverlay();
+    return;
   }
   if(isDrawing()&&(cursor||draft.length)){
     const p=cursor||draft.at(-1);
@@ -639,8 +654,13 @@ function details(){
     if(o.kind==='vine')html+=field('Кількість кущів','count',o.count,'number','min="2" max="500" step="1" required');
     if(o.kind==='road')html+=numberField('Ширина дороги, м','weight',o.weight)+
       `<label class="check"><input type="checkbox" name="markings" ${o.markings!==false?'checked':''}> Осьова розмітка</label>`;
-    if(o.kind==='walk')html+=numberField('Ширина доріжки, м','weight',o.weight);
-    if(openLine(o)){
+    if(o.kind==='walk'){
+      html+=numberField('Ширина доріжки, м','weight',o.weight);
+      if(o.points)html+=`<label class="check"><input type="checkbox" name="smooth" ${o.smooth?'checked':''}> Згладити вигини</label>`;
+      if(!o.points)html+='<p class="note">Після продовження крива стане редагованою за точками. Вигини можуть трохи змінитися.</p>';
+      html+='<div class="field">Продовжити доріжку<div class="pair"><button class="outlined" data-action="extend-start">З початку</button><button class="outlined" data-action="extend-end">З кінця</button></div></div>';
+    }
+    if(openLine(o)&&!drawnWalk(o)){
       html+=o.points.map(([x,y],i)=>`<div class="pair">${numberField('X'+(i+1)+', м','x'+i,x,-1000)}${numberField('Y'+(i+1)+', м','y'+i,y,-1000)}</div>`).join('');
     }else html+=`<div class="pair">${numberField('X, м','x',b.x,-1000)}${numberField('Y, м','y',b.y,-1000)}</div>`;
     if(!o.points||landscape(o))html+=`<div class="pair">${o.kind==='text'?'':numberField(roundObject(o)?'Діаметр, м':'Ширина, м','w',b.w)}${roundObject(o)?'':numberField(o.kind==='text'?'Висота, м':'Глибина, м','h',b.h)}</div>`;
@@ -754,8 +774,10 @@ $('details').onclick=e=>{
     return;
   }
   switch(e.target.closest('button')?.dataset.action){
+    case 'extend-start':case 'extend-end':
+      extendWalk(byId(selected),e.target.closest('button').dataset.action==='extend-start');break;
     case 'focus':{
-      const o=byId(selected),b=box(o),pad=Math.max(1.5,Math.max(b.w,b.h)*.15)+(o.kind==='road'?o.weight/2:0);
+      const o=byId(selected),b=box(o),pad=Math.max(1.5,Math.max(b.w,b.h)*.15)+(['road','walk'].includes(o.kind)?o.weight/2:0);
       if(mobile())hidePanel(true);
       focusBox(b.x-pad,b.y-pad,b.w+pad*2,b.h+pad*2);
       break;
@@ -806,7 +828,76 @@ function add(o){
   change(()=>{project.objects.push(o);selected=o.id});
   setTool('select');select(o.id);
 }
+const defaultWalkWidth=.9;
+let walkExtension=null;
+function extendWalk(o,fromStart){
+  const points=editableWalkPoints(o);
+  if(!validLine(points))return toast('Не вдалося визначити кінці доріжки');
+  setTool('walk');
+  walkExtension={id:o.id,points,fromStart};
+  draft=[fromStart?points[0]:points.at(-1)];
+  instruction();drawOverlay();
+}
+function walkDraft(points,freehand){
+  const base=walkExtension&&byId(walkExtension.id);
+  if(!base)return {kind:'walk',points,weight:defaultWalkWidth,smooth:freehand};
+  const past=walkExtension.points;
+  const extra=points.slice(1);
+  return {...base,points:walkExtension.fromStart?[...extra.reverse(),...past]:[...past,...extra],
+    smooth:base.smooth??true};
+}
+function finishWalk(points,freehand){
+  if(!validLine(points))return toast('Намалюйте доріжку або позначте дві різні точки');
+  const next=walkDraft(points,freehand);
+  if(!walkExtension){
+    const o=make('walk',{...next,group:'walks',showLabel:false});
+    delete o.w;delete o.h;
+    groupOpen.add('walks');categoryOpen.set(categoryOf(o),true);
+    return add(o);
+  }
+  const o=byId(walkExtension.id);
+  change(()=>{
+    Object.assign(o,{points:next.points,smooth:next.smooth,x:0,y:0});
+    delete o.w;delete o.h;delete o.curve;delete o.label;
+    selected=o.id;
+  });
+  setTool('select');select(o.id);
+}
+function walkStroke(d,end){
+  const raw=d.samples.slice();
+  // Replace a near-duplicate last pen sample with the grid-snapped endpoint.
+  if(raw.length>1&&distance(raw.at(-1),end)<.09)raw[raw.length-1]=end;
+  else if(distance(raw.at(-1),end)>.001)raw.push(end);
+  const samples=simplifyWalk(raw,clamp(1.5/s,.045,.25));
+  const points=draft.slice();
+  for(const p of samples){
+    if(!points.length||distance(points.at(-1),p)>.04)points.push(p);
+  }
+  return points;
+}
+function walkOverlay(){
+  const tracing=drag?.samples&&drag.moved;
+  const points=tracing?walkStroke(drag,cursor):draft.slice();
+  if(!tracing&&cursor&&(!points.length||distance(cursor,points.at(-1))>.001))points.push(cursor);
+  let html='';
+  if(points.length>1){
+    const next=walkDraft(points,!!tracing);
+    html=`<g opacity=".88" pointer-events="none">${walkArt(next,true)}</g>`;
+    if(showMeasurements){
+      const text=sizeDescription(next),w=text.length*6.7+18;
+      const [x,y]=points.at(-1);
+      const left=clamp(x*s+tx, w/2+6,stage.clientWidth-w/2-6);
+      const top=y*s+ty;
+      html+=`<g transform="translate(${(left-tx)/s} ${(top<48?top+32-ty:top-32-ty)/s}) scale(${1/s})" pointer-events="none">
+        ${rect(-w/2,-12,w,24,'#205b43',6)}<text fill="white" text-anchor="middle" y="4" font-size="12">${text}</text></g>`;
+    }
+  }
+  if(!tracing)html+=draft.map((p,i)=>handle(p,i,i===0)).join('');
+  if(cursor)html+=handle(cursor,-1);
+  return html;
+}
 function finishDrawing(){
+  if(tool==='walk')return finishWalk(draft,false);
   if(polylineKind(tool)){
     if(!validLine(draft))return toast('Позначте щонайменше дві різні точки');
     return add(make(tool,tool==='road'?{points:draft,weight:defaultRoadWidth,markings:true}:{points:draft}));
@@ -817,7 +908,7 @@ function finishDrawing(){
   add(make('area',{points:draft,color:'#69ae86'}));
 }
 function place(p,double=false){
-  if(polylineKind(tool)){
+  if(tool==='walk'||polylineKind(tool)){
     if(double&&draft.length>=2)return finishDrawing();
     if(!draft.length||distance(p,draft.at(-1))>0)draft.push(p);
   }else if(tool==='area'){
@@ -839,7 +930,7 @@ function place(p,double=false){
     if(o.kind==='flower')o.group='flowers';
     if(o.kind==='walk')o.group='walks';
     if(o.kind==='vine')Object.assign(o,{count:14,points:[p,[p[0],snap(p[1]+32.5)]],group:'vines',showLabel:false});
-    if(o.kind==='walk')o.weight=.9;
+    if(o.kind==='walk')o.weight=defaultWalkWidth;
     if(o.kind==='concrete'||o.kind==='parcel'){
       o.points=corners({x:p[0]-2,y:p[1]-2,w:4,h:4});
       if(o.kind==='parcel')o.color='#41955e';
@@ -888,6 +979,7 @@ function updateObject(o,original,p){
 function stopDrag(revert=false){
   if(!drag)return;
   const d=drag;drag=null;plan.classList.remove('dragging');
+  if(revert&&d.samples){cursor=null;drawOverlay()}
   if(d.before&&d.moved){
     const item=byId(d.id);
     if(item?.points&&!(openLine(item)?validLine(item.points):validContour(item.points))){revert=true;toast('Точки збігаються або контур перетинає сам себе')}
@@ -915,6 +1007,7 @@ plan.onpointerdown=e=>{
   const o=byId(id);
   const type=space||tool==='hand'||e.button===1?'pan':isDrawing()?'draw':edit&&o?'object':'pan';
   drag={type,screen,start,id,pan:pan.slice(),index:index==null?null:Number(index),clickable:tool==='select'&&!space&&e.button===0};
+  if(type==='draw'&&tool==='walk')drag.samples=[start];
   if(type==='object'){
     drag.before=copy(project);
     select(id,false);
@@ -943,6 +1036,13 @@ plan.onpointermove=e=>{
     const o=byId(drag.id);
     updateObject(o,drag.before.objects.find(obj=>obj.id===o.id),p);
   }else{
+    if(drag.samples){
+      const events=e.getCoalescedEvents?.();
+      for(const event of events?.length?events:[e]){
+        const point=planPoint(screenPos(event)).map(precise);
+        if(distance(point,drag.samples.at(-1))>=Math.max(.035,1.5/s))drag.samples.push(point);
+      }
+    }
     if(!draft.length&&['line','ruler','rect'].includes(tool))draft=[drag.start];
     cursor=p;drawOverlay();
   }
@@ -955,6 +1055,12 @@ plan.onpointerup=e=>{
   if(d.type==='pinch')return;
   if(d.type==='draw'){
     const p=pos(e);
+    if(d.samples&&d.moved){
+      const points=walkStroke(d,p);
+      cursor=null;
+      if(points.length>=2)finishWalk(points,true);else drawOverlay();
+      return;
+    }
     const double=place.last&&performance.now()-place.last.time<350&&distance(place.last.point,p)*s<6;
     place.last={point:p,time:performance.now()};
     place(p,double);
@@ -1012,7 +1118,8 @@ function insertMenu(button){
   const kinds=['road','redline','house','deck','pool','fountain','parking','beds','tree',...Object.keys(siteKinds)];
   popup(button,[
     ['Leaf','Рослини<span class="end submenu">'+icon('ChevronDown')+'</span>',()=>plantMenu(button)],null,
-    ...kinds.map(k=>[settings[k][1],settings[k][0],()=>setTool(polylineKind(k)?k:'put:'+k)])
+    ['Route','Намалювати доріжку',()=>setTool('walk')],
+    ...kinds.map(k=>[settings[k][1],k==='walk'?'Доріжка за шаблоном':settings[k][0],()=>setTool(polylineKind(k)?k:'put:'+k)])
   ]);
 }
 $('tools').onclick=e=>{
@@ -1149,6 +1256,7 @@ $('help').onclick=()=>showForm('Як працювати з планом',`
   <p><b>Редагування.</b> Виберіть інструмент і позначте точки. Замкніть область натисканням на першу вершину або Enter. Рухайте об’єкти чи їхні маркери. Кнопка «+» додає готові об’єкти.</p>
   <p><b>Колір.</b> Виберіть об’єкт у режимі редагування. Натисніть на відтінок або відкрийте «Власний колір». «Скинути» відновлює початкове забарвлення.</p>
   <p><b>Рослини.</b> Через «+» → «Рослини» додайте рослину з бібліотеки або виберіть наявну на плані чи в списку.</p>
+  <p><b>Доріжка (W).</b> Ведіть мишею із затиснутою кнопкою або пальцем. Відпустіть, щоб зберегти доріжку. Для точного контуру ставте точки й завершіть галочкою, подвійним натисканням або Enter. У властивостях можна змінити ширину, згладити вигини чи продовжити доріжку з потрібного кінця.</p>
   <p><b>Дорога.</b> Натисніть «+» і виберіть «Дорога». Позначте дві або більше точок осі й натисніть Enter або галочку. Початкова ширина — 6 м. У властивостях можна змінити її та вимкнути осьову розмітку.</p>
   <p><b>Червона лінія.</b> Натисніть «+», виберіть «Червона лінія» і позначте послідовно точки. Завершіть подвійним натисканням, галочкою або Enter. Усі відрізки утворюють один об’єкт.</p>
   <p>Під час редагування довжини сторін показано в метрах. Виберіть об’єкт для детальних вимірів. Розміри оновлюються під час зміни форми. Їх можна приховати в меню сітки.</p>
@@ -1244,12 +1352,15 @@ document.addEventListener('keydown',e=>{
     return;
   }
   if(e.code==='Space'&&!e.repeat){e.preventDefault();space=true;plan.classList.add('panning')}
-  if(e.code==='Enter'&&(tool==='area'||polylineKind(tool))){e.preventDefault();finishDrawing()}
+  if(e.code==='Enter'&&(tool==='area'||tool==='walk'||polylineKind(tool))){e.preventDefault();finishDrawing()}
   if(e.key==='Delete'||e.key==='Backspace'){
-    if(draft.length){draft.pop();instruction();drawOverlay()}else removeSelected();
+    if(draft.length){
+      draft.pop();if(!draft.length)walkExtension=null;
+      instruction();drawOverlay();
+    }else removeSelected();
   }
   if(e.key==='0')fit();
-  const keys={KeyV:'select',KeyH:'hand',KeyM:'ruler',...(edit?{KeyL:'line',KeyA:'area',KeyT:'text',KeyR:'rect'}:{})};
+  const keys={KeyV:'select',KeyH:'hand',KeyM:'ruler',...(edit?{KeyL:'line',KeyW:'walk',KeyA:'area',KeyT:'text',KeyR:'rect'}:{})};
   if(keys[e.code])setTool(keys[e.code]);
 });
 function releaseSpace(){space=false;plan.classList.toggle('panning',tool==='hand')}

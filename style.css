@@ -157,14 +157,14 @@ dialog p{line-height:1.5;margin:12px 0;color:#4e5c52}
   #scale{font-size:12px}
   #instruction{max-width:95%}
 }
-@media(max-height:570px) and (min-width:621px){
+@media(max-height:660px) and (min-width:621px){
   #tools{max-height:calc(100% - 100px);overflow:auto}
   #tools button{height:31px}
 }
 #plan:not(.edit) .editGrid{display:none}
-@media(max-width:410px){
+@media(max-width:470px){
   #tools{gap:0;padding:3px}
-  #tools button{min-width:clamp(28px,calc((100vw - 102px) / 9),33px);width:clamp(28px,calc((100vw - 102px) / 9),33px)}
+  #tools button{min-width:clamp(26px,calc((100vw - 102px) / 10),33px);width:clamp(26px,calc((100vw - 102px) / 10),33px)}
   #tools .divider{margin:0 2px}
   #tools .icon{width:18px;height:18px}
 }

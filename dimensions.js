@@ -5,16 +5,14 @@ const roundObject=o=>['tree','shrub','fountain'].includes(o.kind);
 const edgeLengths=points=>points.map((p,i)=>distance(p,points[(i+1)%points.length]));
 
 function walkLength(o){
-  const curve=document.createElementNS('http://www.w3.org/2000/svg','path');
-  curve.setAttribute('d',walkPath(o));
-  return curve.getTotalLength();
+  return walkGeometry(o).getTotalLength();
 }
 
 function sizeDescription(o){
   if(roundObject(o))return 'Ø '+metres(o.w);
   if(o.kind==='road')return metres(lineLength(o.points))+' · шир. '+metres(o.weight);
-  if(openLine(o))return metres(lineLength(o.points));
   if(o.kind==='walk')return '≈ '+metres(walkLength(o))+' · шир. '+metres(o.weight);
+  if(openLine(o))return metres(lineLength(o.points));
   if(o.points)return 'Периметр '+metres(edgeLengths(o.points).reduce((a,b)=>a+b,0));
   return num(o.w)+' × '+metres(o.h);
 }
@@ -133,7 +131,10 @@ function dimensionOverlay(active,construction){
   const focus=construction||active||byId(hover);
   if(focus&&!focus.hidden){
     const p=focus.points||corners(focus);
-    if(focus.kind==='road'){
+    if(drawnWalk(focus)){
+      const [x,y]=screen(anchor(focus));
+      caption(x,y+25,0,sizeDescription(focus),true,true);
+    }else if(focus.kind==='road'){
       polyline(p,true);
       const [a,b]=labelEdge(focus),len=distance(a,b);
       if(len){
@@ -151,7 +152,7 @@ function dimensionOverlay(active,construction){
         caption(x,y+21,0,sizeDescription(focus),true,true);
       }
     }
-    if(focus.points&&!segment(focus)&&focus===active){
+    if(focus.points&&!drawnWalk(focus)&&!segment(focus)&&focus===active){
       const lengths=edgeLengths(p);
       p.forEach((point,i)=>{
         const [x,y]=screen(point);
@@ -171,7 +172,7 @@ function dimensionOverlay(active,construction){
       continue;
     }
     if(b.w*s<70||b.h*s<54)continue;
-    if(o.points){polygon(o.points,false);continue}
+    if(o.points&&!drawnWalk(o)){polygon(o.points,false);continue}
     const [x,y]=screen([b.x+b.w/2,b.y+b.h/2]);
     if(x<0||y<0||x>W||y>H)continue;
     const text=sizeDescription(o);
