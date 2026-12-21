@@ -61,6 +61,9 @@ main,#stage,#list{flex:1;display:flex;min-height:0;min-width:0;position:relative
 .collapsed aside{display:none}
 #instruction{left:50%;transform:translateX(-50%);bottom:var(--inset);padding:11px 15px;max-width:50%;font-size:13px;text-align:center;gap:10px;line-height:1.4}
 #instruction button{min-width:24px;height:24px}
+#removePoint{font-size:13px;padding:0 12px;gap:6px;white-space:nowrap;z-index:1}
+#removePoint:hover{background:#fef1ef}
+#plan [data-index="-1"]{pointer-events:none}
 #tip{display:block;pointer-events:none;padding:13px 15px;max-width:248px;font-size:13px;line-height:1.45;overflow-wrap:anywhere;box-shadow:0 4px 16px #162c221a}
 #tip p{color:#657069;margin-top:4px}
 aside{width:var(--panel);flex:none;border-left:1px solid #dce2de;display:flex;background:white;position:relative}
@@ -208,6 +211,8 @@ dialog.library{width:min(560px,94vw);padding:22px}
   #reference{display:none}
 }
 #details [data-action=focus]{margin-bottom:8px;color:var(--green)}
+#details [data-action=shape]{margin-bottom:8px;color:var(--green)}
+@media(min-width:961px){#details [data-action=shape]{display:none}}
 .rowMain>.icon{width:14px;color:var(--muted);margin-left:-7px}
 #zones{max-width:95%;overflow:auto}
 @media(min-width:961px) and (max-width:1020px){#zones{left:55%}}

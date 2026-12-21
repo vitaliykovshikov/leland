@@ -71,12 +71,27 @@ function walkPath(o){
   const handle=(i,sign)=>p[i].map((v,j)=>precise(v+sign*tangents[i][j]));
   return 'M'+p[0]+p.slice(1).map((v,i)=>'C'+handle(i,1)+' '+handle(i+1,-1)+' '+v).join('');
 }
+// Older drawn paths have rounded ends, while survey curves have flat ends.
+const roundStart=o=>o.roundStart??!!o.points;
+const roundEnd=o=>o.roundEnd??!!o.points;
+function walkSurface(o,d,color,width){
+  const start=roundStart(o),end=roundEnd(o);
+  const stroke=path(d,'none',`stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="${start&&end?'round':'butt'}"`);
+  if(start===end)return stroke;
+  // SVG uses one linecap per path. Add the single rounded end as a disc.
+  let point=o.points?.at(start?0:-1);
+  if(!point){
+    const curve=walkGeometry(o);
+    const p=curve.getPointAtLength(start?0:curve.getTotalLength());
+    point=[p.x,p.y];
+  }
+  return stroke+`<circle cx="${point[0]}" cy="${point[1]}" r="${width/2}" fill="${color}"/>`;
+}
 function walkArt(o,preview=false){
   const d=walkPath(o);
-  const stroke=(color,w,extra='')=>path(d,'none',`stroke="${color}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="${o.points?'round':'butt'}" ${extra}`);
-  return stroke('#a79982',o.weight+.04)+stroke(o.color||'#e4d8c2',o.weight)+
-    (preview?stroke('#17684b',1.5/s,`stroke-dasharray="${5/s} ${4/s}"`):
-      stroke('transparent',10,'vector-effect="non-scaling-stroke"'));
+  return walkSurface(o,d,'#a79982',o.weight+.04)+walkSurface(o,d,o.color||'#e4d8c2',o.weight)+
+    path(d,'none',preview?`stroke="#17684b" stroke-width="${1.5/s}" stroke-dasharray="${5/s} ${4/s}"`:
+      'stroke="transparent" stroke-width="10" vector-effect="non-scaling-stroke"');
 }
 function walkGeometry(o){
   const curve=document.createElementNS('http://www.w3.org/2000/svg','path');

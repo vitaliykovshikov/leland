@@ -73,7 +73,7 @@ function validate(data){
     if(o.originalColor!=null&&(!o.color||typeof o.originalColor!=='string'||!/^#[0-9a-f]{6}$/i.test(o.originalColor)))throw Error();
     if(o.group&&(!Object.hasOwn(siteGroups,o.group)||typeof o.group!=='string'))throw Error();
     if(o.kind==='walk'){
-      if((o.smooth!=null&&typeof o.smooth!=='boolean')||(o.points&&o.curve))throw Error();
+      if([o.smooth,o.roundStart,o.roundEnd].some(v=>v!=null&&typeof v!=='boolean')||(o.points&&o.curve))throw Error();
       if(!size(o.weight)||o.curve&&(!Array.isArray(o.curve)||!o.curve.every(c=>Array.isArray(c)&&['m','l','c'].includes(c[0])&&c.length===(c[0]==='c'?4:2)&&c.slice(1).every(point))))throw Error();
     }
     if(typeof o.kind!=='string'||!Object.hasOwn(settings,o.kind)||typeof o.name!=='string'||typeof o.note!=='string'||typeof o.id!=='string'||!/^o\d+$/.test(o.id)||ids.has(o.id)||
@@ -113,6 +113,9 @@ loadProjects();
 let edit=false, tool='select', selected=null, hover=null, groupOpen=new Set();
 let showGrid=true,showNames=true,showSize=true,showLevels=false,zoom=1,pan=[0,0],s=1,tx=0,ty=0;
 let draft=[], cursor=null, drag=null, space=false, undo=[],redo=[];
+let pointIndex=null;
+const draftUndo=[],draftRedo=[];
+const drawingPoints=()=>tool==='area'||tool==='walk'||polylineKind(tool);
 const byId=id=>project.objects.find(o=>o.id===id);
 const plant=o=>['tree','borderPlants','shrub'].includes(o.kind);
 const plantKinds=new Set(['tree','borderPlants','shrub','forest','orchard','vine','flower','beds','raised']);
@@ -471,9 +474,27 @@ function change(fn){
   fn();record(before);render();
 }
 function historyButtons(){
-  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
+  $('undo').disabled=!(drawingPoints()?draftUndo:undo).length;
+  $('redo').disabled=!(drawingPoints()?draftRedo:redo).length;
+}
+function updateDraft(points){
+  draft=points;pointIndex=null;cursor=null;
+  instruction();historyButtons();drawOverlay();
+}
+function changeDraft(points){
+  draftUndo.push(draft);
+  if(draftUndo.length>80)draftUndo.shift();
+  draftRedo.length=0;
+  updateDraft(points);
 }
 function travel(back){
+  if(drawingPoints()){
+    const from=back?draftUndo:draftRedo;
+    if(!from.length||drag)return;
+    (back?draftRedo:draftUndo).push(draft);
+    place.last=null;
+    return updateDraft(from.pop());
+  }
   const from=back?undo:redo;
   if(!from.length||drag)return;
   (back?redo:undo).push(project);
@@ -492,12 +513,13 @@ function hidePanel(hidden){
   document.body.classList.toggle('collapsed',hidden);layout();
 }
 function select(id,open=true){
-  selected=id;clearHover();details();
+  selected=id;pointIndex=null;clearHover();details();
   if(id&&open)hidePanel(false);
   else if(!id&&mobile())hidePanel(true);
   drawOverlay();
 }
 function render(){
+  pointIndex=null;
   if(!byId(selected))selected=null;
   clearHover();drawItems();drawEdge();list();details();layout();historyButtons();
 }
@@ -510,6 +532,7 @@ function setMode(next){
 }
 function setTool(name){
   tool=name;draft=[];cursor=null;walkExtension=null;place.last=null;clearHover();menu.hidden=true;
+  pointIndex=null;draftUndo.length=draftRedo.length=0;historyButtons();
   if(isDrawing()){
     selected=null;details();
     if(mobile())hidePanel(true);
@@ -534,18 +557,49 @@ function instruction(){
     area:'Додавайте вершини. Щоб замкнути контур, натисніть першу точку або Enter',
     text:'Виберіть місце для тексту'
   }[tool]||(tool.startsWith('put:')?'Вкажіть центр об’єкта на плані':'');
-  $('instruction').hidden=!msg;
-  $('instruction').innerHTML=msg+((tool==='area'&&draft.length>=3||(tool==='walk'||polylineKind(tool))&&draft.length>=2)?'<button id="finish" title="Завершити">'+icon('Check')+'</button>':'')+'<button id="cancelTool" title="Вийти (Esc)">'+icon('X')+'</button>';
+  const hint=drawingPoints()&&draft.length>2?'Натисніть проміжну точку, щоб видалити її. Enter — завершити.':msg;
+  $('instruction').hidden=!hint;
+  $('instruction').innerHTML=hint+((tool==='area'&&draft.length>=3||(tool==='walk'||polylineKind(tool))&&draft.length>=2)?'<button id="finish" title="Завершити">'+icon('Check')+'</button>':'')+'<button id="cancelTool" title="Вийти (Esc)">'+icon('X')+'</button>';
 }
 function handle([x,y],index,first=false){
-  return `<circle cx="${x}" cy="${y}" r="${(first?6:4.6)/s}" fill="white" stroke="#196f4e" stroke-width="${2/s}" data-index="${index}"/>`;
+  const active=index===pointIndex;
+  return `<circle cx="${x}" cy="${y}" r="${(active?7:first?6:4.6)/s}" fill="${active?'#196f4e':'white'}" stroke="${active?'white':'#196f4e'}" stroke-width="${2/s}" data-index="${index}"/>`;
 }
+function canRemovePoint(o){
+  if(!edit||pointIndex==null)return false;
+  if(drawingPoints())return pointIndex>0&&pointIndex<draft.length-1;
+  if(tool!=='select'||!o?.points?.[pointIndex]||o.hidden)return false;
+  return openLine(o)?pointIndex>0&&pointIndex<o.points.length-1:o.points.length>3;
+}
+function positionPointButton(o){
+  const button=$('removePoint');
+  button.hidden=!canRemovePoint(o);
+  if(button.hidden)return;
+  const [x,y]=(drawingPoints()?draft:o.points)[pointIndex];
+  const left=x*s+tx,top=y*s+ty;
+  if(left<0||top<0||left>stage.clientWidth||top>stage.clientHeight){button.hidden=true;return}
+  const w=button.offsetWidth;
+  button.style.left=clamp(left-w/2,6,stage.clientWidth-w-6)+'px';
+  button.style.top=(top<60?top+16:top-52)+'px';
+}
+function removePoint(){
+  const o=byId(selected);
+  if(!canRemovePoint(o))return toast(o&&openLine(o)?'Кінцеві точки можна переміщати.':'У контурі має залишитися щонайменше три вершини.');
+  const points=(drawingPoints()?draft:o.points).filter((_,i)=>i!==pointIndex);
+  if(drawingPoints()){
+    place.last=null;
+    return changeDraft(points);
+  }
+  if(!(openLine(o)?validLine(points):validContour(points)))return toast('Після видалення точки збігаються або контур перетинає сам себе.');
+  change(()=>{o.points=points;delete o.label});
+}
+$('removePoint').onclick=removePoint;
 function highlight(o,active){
   const stroke=`stroke="${active?'#116a47':'#21815c'}" stroke-width="${2.3/s}" stroke-linejoin="round" fill-opacity=".16" pointer-events="none"`;
   if(roundObject(o))return `<ellipse cx="${o.x+o.w/2}" cy="${o.y+o.h/2}" rx="${o.w/2}" ry="${o.h/2}" fill="#40b86c" ${stroke}/>`;
   if(o.kind==='walk'){
     const d=walkPath(o);
-    return path(d,'none',`stroke="#30b979" stroke-opacity=".38" stroke-width="${o.weight}" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"`)+path(d,'none',stroke);
+    return `<g opacity=".38" pointer-events="none">${walkSurface(o,d,'#30b979',o.weight)}</g>`+path(d,'none',stroke);
   }
   if(o.kind==='road')return path(shape(o),'none',`stroke="#30b979" stroke-opacity=".38" stroke-width="${o.weight}" stroke-linejoin="round" pointer-events="none"`)+path(shape(o),'none',stroke);
   if(o.kind==='borderPlants'&&!active)return `<use href="#sym-borderPlants" transform="translate(${o.x} ${o.y}) scale(${o.w/30} ${o.h/20})" opacity=".5" style="filter:brightness(1.4)" pointer-events="none"/>`;
@@ -554,12 +608,13 @@ function highlight(o,active){
 function drawOverlay(){
   let html='',construction=null;
   const o=byId(selected);
+  positionPointButton(o);
   const hovered=Object.hasOwn(siteGroups,hover)?members(hover):[byId(hover)];
   hovered.forEach(h=>{if(h&&!h.hidden&&h!==o)html+=highlight(h,false)});
   if(o&&!o.hidden){
     html+=highlight(o,true);
     if(edit&&tool==='select'){
-      html+=(o.points||corners(o)).map((p,i)=>handle(p,i)).join('');
+      html+=(o.points||corners(o)).map((p,i)=>handle(p,i,drawnWalk(o)&&i===0)).join('');
     }
   }
   if(tool==='walk'){
@@ -568,8 +623,8 @@ function drawOverlay(){
   }
   if(isDrawing()&&(cursor||draft.length)){
     const p=cursor||draft.at(-1);
-    if(draft.length){
-      let points=tool==='ruler'&&draft.length===2?draft:[...draft,p];
+    if(draft.length&&(cursor||draft.length>=2)){
+      let points=!cursor||tool==='ruler'&&draft.length===2?draft:[...draft,p];
       const a=points[0],b=points.at(-1);
       if(tool==='rect')points=[a,[b[0],a[1]],b,[a[0],b[1]]];
       const closed=tool==='rect'||tool==='area'&&points.length>=3;
@@ -643,6 +698,7 @@ function details(){
   if(!o){el.innerHTML='';return}
   let html=`<div class="panelHead"><button data-action="back" title="До списку">${icon('ArrowLeft')}</button><h2>${edit?'Властивості':'Про об’єкт'}</h2><button data-action="close" title="Закрити">${icon('X')}</button></div>`;
   if(sitePlan())html+='<button class="outlined" data-action="focus">'+icon('Maximize')+'Наблизити об’єкт</button>';
+  if(edit&&o.points)html+='<button class="outlined" data-action="shape">'+icon('Waypoints')+'Змінити форму на плані</button>';
   html+=`<div class="titleRow">${itemBadge(o)}<h3>${esc(edit?settings[o.kind][0]:o.name)}</h3></div>`;
   html+=`<div id="objectMetrics" data-object="${o.id}">${objectMetrics(o)}</div>`;
   if(!edit){
@@ -658,6 +714,8 @@ function details(){
       `<label class="check"><input type="checkbox" name="markings" ${o.markings!==false?'checked':''}> Осьова розмітка</label>`;
     if(o.kind==='walk'){
       html+=numberField('Ширина доріжки, м','weight',o.weight);
+      html+=`<label class="check"><input type="checkbox" name="roundStart" ${roundStart(o)?'checked':''}> Заокруглити початок</label>
+        <label class="check"><input type="checkbox" name="roundEnd" ${roundEnd(o)?'checked':''}> Заокруглити кінець</label>`;
       if(o.points)html+=`<label class="check"><input type="checkbox" name="smooth" ${o.smooth?'checked':''}> Згладити вигини</label>`;
       if(!o.points)html+='<p class="note">Після продовження крива стане редагованою за точками. Вигини можуть трохи змінитися.</p>';
       html+='<div class="field">Продовжити доріжку<div class="pair"><button class="outlined" data-action="extend-start">З початку</button><button class="outlined" data-action="extend-end">З кінця</button></div></div>';
@@ -667,7 +725,8 @@ function details(){
     }else html+=`<div class="pair">${numberField('X, м','x',b.x,-1000)}${numberField('Y, м','y',b.y,-1000)}</div>`;
     if(!o.points||landscape(o))html+=`<div class="pair">${o.kind==='text'?'':numberField(roundObject(o)?'Діаметр, м':'Ширина, м','w',b.w)}${roundObject(o)?'':numberField(o.kind==='text'?'Висота, м':'Глибина, м','h',b.h)}</div>`;
     html+='<div class="keyHint">Стрілки — 10 см · Shift + стрілки — 1 м</div>';
-    if(o.points)html+='<p class="note">Перетягуйте круглі маркери, щоб змінювати форму.</p>';
+    if(o.points)html+='<p class="note">Перетягуйте маркери, щоб змінювати форму.'+
+      (o.points.length>(openLine(o)?2:3)?' Натисніть '+(openLine(o)?'проміжну точку':'вершину')+', щоб видалити її.':'')+'</p>';
     if(o.kind==='area'||o.kind==='rect')html+=`<label class="check"><input type="checkbox" name="paved" ${o.paved?'checked':''}> Покриття з плитки</label>`;
     if(o.kind!=='text')html+=`<label class="check"><input type="checkbox" name="showLabel" ${o.showLabel!==false?'checked':''}> Підпис на плані</label>`;
     html+=`<div class="buttonRow"><button class="outlined wide" data-action="copy">${icon('Copy')}Копія</button><button class="outlined danger" data-action="delete" title="Видалити">${icon('Trash2')}</button></div>`;
@@ -776,6 +835,7 @@ $('details').onclick=e=>{
     return;
   }
   switch(e.target.closest('button')?.dataset.action){
+    case 'shape':hidePanel(true);break;
     case 'extend-start':case 'extend-end':
       extendWalk(byId(selected),e.target.closest('button').dataset.action==='extend-start');break;
     case 'focus':{
@@ -787,7 +847,7 @@ $('details').onclick=e=>{
     case 'edit':setMode(true);break;
     case 'copy':duplicate();break;
     case 'delete':removeSelected();break;
-    case 'back':selected=null;details();drawOverlay();break;
+    case 'back':selected=null;pointIndex=null;details();drawOverlay();break;
     case 'close':case 'done':select(null);break;
   }
 };
@@ -846,7 +906,7 @@ function walkDraft(points,freehand){
   const past=walkExtension.points;
   const extra=points.slice(1);
   return {...base,points:walkExtension.fromStart?[...extra.reverse(),...past]:[...past,...extra],
-    smooth:base.smooth??true};
+    smooth:base.smooth??true,roundStart:roundStart(base),roundEnd:roundEnd(base)};
 }
 function finishWalk(points,freehand){
   if(!validLine(points))return toast('Намалюйте доріжку або позначте дві різні точки');
@@ -859,7 +919,7 @@ function finishWalk(points,freehand){
   }
   const o=byId(walkExtension.id);
   change(()=>{
-    Object.assign(o,{points:next.points,smooth:next.smooth,x:0,y:0});
+    Object.assign(o,{points:next.points,smooth:next.smooth,roundStart:next.roundStart,roundEnd:next.roundEnd,x:0,y:0});
     delete o.w;delete o.h;delete o.curve;delete o.label;
     selected=o.id;
   });
@@ -910,12 +970,10 @@ function finishDrawing(){
   add(make('area',{points:draft,color:'#69ae86'}));
 }
 function place(p,double=false){
-  if(tool==='walk'||polylineKind(tool)){
-    if(double&&draft.length>=2)return finishDrawing();
-    if(!draft.length||distance(p,draft.at(-1))>0)draft.push(p);
-  }else if(tool==='area'){
-    if(draft.length>2&&(distance(p,draft[0])*s<10||double))return finishDrawing();
-    if(!draft.length||distance(p,draft.at(-1))>0)draft.push(p);
+  if(drawingPoints()){
+    if(tool!=='area'&&double&&draft.length>=2)return finishDrawing();
+    if(tool==='area'&&draft.length>2&&(distance(p,draft[0])*s<10||double))return finishDrawing();
+    if(!draft.length||distance(p,draft.at(-1))>0)return changeDraft([...draft,p]);
   }else if(tool==='text'){
     showForm('Додати текст',field('Текст','name','','text','maxlength="120" required autofocus'),'Додати',values=>{
       if(!values.name.trim())return;
@@ -991,6 +1049,20 @@ function stopDrag(revert=false){
   }
 }
 const pointers=new Map();
+function hitHandle(e,screen){
+  const index=Number(e.target.dataset.index);
+  if(index>=0)return index;
+  const points=drawingPoints()?draft:edit&&tool==='select'?byId(selected)?.points:null;
+  if(!points)return null;
+  // Allow a larger touch target, keeping the closest vertex on dense paths.
+  const p=planPoint(screen);
+  let radius=(e.pointerType==='touch'?13:7)/s,nearest=null;
+  points.forEach((v,i)=>{
+    const d=distance(p,v);
+    if(d<radius){nearest=i;radius=d}
+  });
+  return nearest;
+}
 plan.onpointerdown=e=>{
   if(e.button!==0&&e.button!==1)return;
   if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
@@ -1004,11 +1076,12 @@ plan.onpointerdown=e=>{
   }
   clearHover();
   const item=e.target.closest('[data-id]')?.dataset.id;
-  const index=e.target.dataset.index;
+  const index=hitHandle(e,screen);
   const id=index!=null?selected:item;
   const o=byId(id);
   const type=space||tool==='hand'||e.button===1?'pan':isDrawing()?'draw':edit&&o?'object':'pan';
-  drag={type,screen,start,id,pan:pan.slice(),index:index==null?null:Number(index),clickable:tool==='select'&&!space&&e.button===0};
+  drag={type,screen,start,id,pan:pan.slice(),index,clickable:tool==='select'&&!space&&e.button===0};
+  if(type==='draw'&&pointIndex!=null){pointIndex=null;drawOverlay()}
   if(type==='draw'&&tool==='walk')drag.samples=[start];
   if(type==='object'){
     drag.before=copy(project);
@@ -1019,7 +1092,7 @@ plan.onpointermove=e=>{
   const screen=screenPos(e),p=pos(e);
   if(pointers.has(e.pointerId))pointers.set(e.pointerId,screen);
   if(!drag){
-    if(isDrawing()){cursor=p;drawOverlay()}
+    if(isDrawing()&&pointIndex==null){cursor=p;drawOverlay()}
     else if(e.pointerType!=='touch')preview(e.target.closest('[data-id]')?.dataset.id,e);
     return;
   }
@@ -1055,6 +1128,13 @@ plan.onpointerup=e=>{
   const d=drag;
   stopDrag();
   if(d.type==='pinch')return;
+  if(!d.moved&&d.index!=null&&(
+    d.type==='object'&&byId(d.id)?.points||
+    d.type==='draw'&&drawingPoints()&&d.index>0&&d.index<draft.length-1
+  )){
+    pointIndex=d.index;cursor=null;place.last=null;
+    drawOverlay();return;
+  }
   if(d.type==='draw'){
     const p=pos(e);
     if(d.samples&&d.moved){
@@ -1259,6 +1339,8 @@ $('help').onclick=()=>showForm('Як працювати з планом',`
   <p><b>Колір.</b> Виберіть об’єкт у режимі редагування. Натисніть на відтінок або відкрийте «Власний колір». «Скинути» відновлює початкове забарвлення.</p>
   <p><b>Рослини.</b> Через «+» → «Рослини» додайте рослину з бібліотеки або виберіть наявну на плані чи в списку.</p>
   <p><b>Доріжка (W).</b> Ведіть мишею із затиснутою кнопкою або пальцем. Відпустіть, щоб зберегти доріжку. Для точного контуру ставте точки й завершіть галочкою, подвійним натисканням або Enter. У властивостях можна змінити ширину, згладити вигини чи продовжити доріжку з потрібного кінця.</p>
+  <p><b>Краї доріжки.</b> Зніміть позначку «Заокруглити початок» або «Заокруглити кінець», щоб зробити відповідний край прямим. Більший маркер позначає початок намальованої доріжки.</p>
+  <p><b>Видалення точки.</b> Під час побудови або на вибраному об’єкті натисніть проміжний маркер, а потім «Видалити точку», Delete або Backspace. Якщо під час побудови жодну точку не вибрано, Backspace прибере останню. Ctrl або ⌘ + Z повертає точку.</p>
   <p><b>Дорога.</b> Натисніть «+» і виберіть «Дорога». Позначте дві або більше точок осі й натисніть Enter або галочку. Початкова ширина — 6 м. У властивостях можна змінити її та вимкнути осьову розмітку.</p>
   <p><b>Червона лінія.</b> Натисніть «+», виберіть «Червона лінія» і позначте послідовно точки. Завершіть подвійним натисканням, галочкою або Enter. Усі відрізки утворюють один об’єкт.</p>
   <p>Під час редагування довжини сторін показано в метрах. Виберіть об’єкт для детальних вимірів. Розміри оновлюються під час зміни форми. Їх можна приховати в меню сітки.</p>
@@ -1326,6 +1408,7 @@ document.addEventListener('keydown',e=>{
     }
     if(!menu.hidden){menu.hidden=true;return}
     stopDrag(true);
+    if(pointIndex!=null){pointIndex=null;drawOverlay();return}
     if(tool!=='select')setTool('select');else select(null);
     return;
   }
@@ -1354,10 +1437,18 @@ document.addEventListener('keydown',e=>{
     return;
   }
   if(e.code==='Space'&&!e.repeat){e.preventDefault();space=true;plan.classList.add('panning')}
-  if(e.code==='Enter'&&(tool==='area'||tool==='walk'||polylineKind(tool))){e.preventDefault();finishDrawing()}
+  if(e.code==='Enter'&&drawingPoints()&&e.target!==$('removePoint')){e.preventDefault();finishDrawing()}
   if(e.key==='Delete'||e.key==='Backspace'){
-    if(draft.length){
-      draft.pop();if(!draft.length)walkExtension=null;
+    e.preventDefault();
+    if(e.repeat)return;
+    if(pointIndex!=null)return removePoint();
+    if(drawingPoints()){
+      if(draft.length>(walkExtension?1:0)){
+        place.last=null;
+        changeDraft(draft.slice(0,-1));
+      }
+    }else if(draft.length){
+      draft.pop();
       instruction();drawOverlay();
     }else removeSelected();
   }
