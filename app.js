@@ -437,6 +437,8 @@ function list(){
 }
 const narrow=window.matchMedia('(max-width:960px)');
 const mobile=()=>narrow.matches;
+const touchScreen=navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches;
+const editingPath=o=>edit&&(o?.kind==='walk'||o?.kind==='path');
 const isDrawing=()=>!['select','hand'].includes(tool);
 function toast(message){
   clearTimeout(toast.timeout);
@@ -504,18 +506,22 @@ function travel(back){
   setTool('select');save();render();
 }
 function fit(){zoom=1;pan=[0,0];layout(null)}
-function setZoom(factor,pivot=stageCenter(),target=pivot){
-  const point=planPoint(pivot);
-  zoom=clamp(zoom*factor,.25,Math.max(12,project.w/2,project.h/2));
-  clearHover();layout({point,pixel:target});
+function zoomAt(value,point,pixel){
+  zoom=clamp(value,.25,Math.max(12,project.w/2,project.h/2));
+  clearHover();layout({point,pixel});
+}
+function setZoom(factor,pivot=stageCenter()){
+  zoomAt(zoom*factor,planPoint(pivot),pivot);
 }
 function hidePanel(hidden){
   document.body.classList.toggle('collapsed',hidden);layout();
 }
 function select(id,open=true){
   selected=id;pointIndex=null;clearHover();details();
-  if(id&&open)hidePanel(false);
-  else if(!id&&mobile())hidePanel(true);
+  // Keep the drawing visible when the properties panel would cover it.
+  const path=editingPath(byId(id));
+  if(mobile()&&(!id||path))hidePanel(true);
+  else if(id&&open&&!(path&&touchScreen))hidePanel(false);
   drawOverlay();
 }
 function render(){
@@ -528,7 +534,9 @@ function setMode(next){
   $('view').setAttribute('aria-pressed',!edit);
   $('edit').setAttribute('aria-pressed',edit);
   $('history').hidden=!edit;
-  setTool('select');details();list();layout();
+  setTool('select');details();list();
+  if(mobile()&&editingPath(byId(selected)))hidePanel(true);
+  else layout();
 }
 function setTool(name){
   tool=name;draft=[];cursor=null;walkExtension=null;place.last=null;clearHover();menu.hidden=true;
@@ -563,7 +571,9 @@ function instruction(){
 }
 function handle([x,y],index,first=false){
   const active=index===pointIndex;
-  return `<circle cx="${x}" cy="${y}" r="${(active?7:first?6:4.6)/s}" fill="${active?'#196f4e':'white'}" stroke="${active?'white':'#196f4e'}" stroke-width="${2/s}" data-index="${index}"/>`;
+  const touch=touchScreen&&index>=0;
+  const radius=touch?(active?10:first?9:7.5):(active?7:first?6:4.6);
+  return `<circle cx="${x}" cy="${y}" r="${radius/s}" fill="${active?'#196f4e':'white'}" stroke="${active?'white':'#196f4e'}" stroke-width="${(touch?3:2)/s}" data-index="${index}"/>`;
 }
 function canRemovePoint(o){
   if(!edit||pointIndex==null)return false;
@@ -606,7 +616,7 @@ function highlight(o,active){
   return path(shape(o),openLine(o)?'none':'#45b980',stroke);
 }
 function drawOverlay(){
-  let html='',construction=null;
+  let html='',handles='',construction=null;
   const o=byId(selected);
   positionPointButton(o);
   const hovered=Object.hasOwn(siteGroups,hover)?members(hover):[byId(hover)];
@@ -614,7 +624,7 @@ function drawOverlay(){
   if(o&&!o.hidden){
     html+=highlight(o,true);
     if(edit&&tool==='select'){
-      html+=(o.points||corners(o)).map((p,i)=>handle(p,i,drawnWalk(o)&&i===0)).join('');
+      handles=(o.points||corners(o)).map((p,i)=>handle(p,i,drawnWalk(o)&&i===0)).join('');
     }
   }
   if(tool==='walk'){
@@ -641,10 +651,10 @@ function drawOverlay(){
       const w=hint.length*7+18;
       if(!construction)html+=`<g transform="translate(${b}) scale(${1/s})" pointer-events="none">${rect(-w/2,-39,w,24,'#205b43',6)}<text fill="white" font-size="13" text-anchor="middle" y="-23">${hint}</text></g>`;
     }
-    html+=draft.map((v,i)=>handle(v,i,i===0)).join('');
+    handles=draft.map((v,i)=>handle(v,i,i===0)).join('');
     if(cursor&&(draft.length<2||tool==='area'||polylineKind(tool)))html+=handle(p,-1);
   }
-  $('overlay').innerHTML=html+dimensionOverlay(o,construction);
+  $('overlay').innerHTML=html+dimensionOverlay(o,construction)+handles;
 }
 function clearHover(){
   hover=null;
@@ -694,11 +704,15 @@ function colorPicker(o){
 }
 function details(){
   const o=byId(selected),el=$('details');
+  const panel=$('openPanel');
+  panel.classList.toggle('properties',!!o);
+  panel.title=o?(edit?'Властивості':'Про об’єкт'):'Об’єкти';
+  panel.setAttribute('aria-label',panel.title);
   $('list').hidden=!!o;el.hidden=!o;
   if(!o){el.innerHTML='';return}
   let html=`<div class="panelHead"><button data-action="back" title="До списку">${icon('ArrowLeft')}</button><h2>${edit?'Властивості':'Про об’єкт'}</h2><button data-action="close" title="Закрити">${icon('X')}</button></div>`;
   if(sitePlan())html+='<button class="outlined" data-action="focus">'+icon('Maximize')+'Наблизити об’єкт</button>';
-  if(edit&&o.points)html+='<button class="outlined" data-action="shape">'+icon('Waypoints')+'Змінити форму на плані</button>';
+  if(edit&&(o.points||o.kind==='walk'))html+='<button class="outlined" data-action="shape">'+icon('Waypoints')+'Змінити форму на плані</button>';
   html+=`<div class="titleRow">${itemBadge(o)}<h3>${esc(edit?settings[o.kind][0]:o.name)}</h3></div>`;
   html+=`<div id="objectMetrics" data-object="${o.id}">${objectMetrics(o)}</div>`;
   if(!edit){
@@ -717,7 +731,8 @@ function details(){
       html+=`<label class="check"><input type="checkbox" name="roundStart" ${roundStart(o)?'checked':''}> Заокруглити початок</label>
         <label class="check"><input type="checkbox" name="roundEnd" ${roundEnd(o)?'checked':''}> Заокруглити кінець</label>`;
       if(o.points)html+=`<label class="check"><input type="checkbox" name="smooth" ${o.smooth?'checked':''}> Згладити вигини</label>`;
-      if(!o.points)html+='<p class="note">Після продовження крива стане редагованою за точками. Вигини можуть трохи змінитися.</p>';
+      else html+='<p class="note">Ця доріжка збережена як крива. Після перетворення на точки або продовження вигини можуть трохи змінитися.</p>'+
+        '<button class="outlined" data-action="walk-points">'+icon('Waypoints')+'Перетворити на точки</button>';
       html+='<div class="field">Продовжити доріжку<div class="pair"><button class="outlined" data-action="extend-start">З початку</button><button class="outlined" data-action="extend-end">З кінця</button></div></div>';
     }
     if(openLine(o)&&!drawnWalk(o)){
@@ -836,6 +851,12 @@ $('details').onclick=e=>{
   }
   switch(e.target.closest('button')?.dataset.action){
     case 'shape':hidePanel(true);break;
+    case 'walk-points':{
+      const o=byId(selected),points=editableWalkPoints(o);
+      if(!validLine(points))return toast('Не вдалося визначити точки доріжки');
+      updateWalk(o,{points,smooth:true,roundStart:roundStart(o),roundEnd:roundEnd(o)});
+      break;
+    }
     case 'extend-start':case 'extend-end':
       extendWalk(byId(selected),e.target.closest('button').dataset.action==='extend-start');break;
     case 'focus':{
@@ -917,7 +938,9 @@ function finishWalk(points,freehand){
     groupOpen.add('walks');categoryOpen.set(categoryOf(o),true);
     return add(o);
   }
-  const o=byId(walkExtension.id);
+  updateWalk(byId(walkExtension.id),next);
+}
+function updateWalk(o,next){
   change(()=>{
     Object.assign(o,{points:next.points,smooth:next.smooth,roundStart:next.roundStart,roundEnd:next.roundEnd,x:0,y:0});
     delete o.w;delete o.h;delete o.curve;delete o.label;
@@ -954,8 +977,8 @@ function walkOverlay(){
         ${rect(-w/2,-12,w,24,'#205b43',6)}<text fill="white" text-anchor="middle" y="4" font-size="12">${text}</text></g>`;
     }
   }
-  if(!tracing)html+=draft.map((p,i)=>handle(p,i,i===0)).join('');
   if(cursor)html+=handle(cursor,-1);
+  if(!tracing||touchScreen)html+=(tracing?points:draft).map((p,i)=>handle(p,i,i===0)).join('');
   return html;
 }
 function finishDrawing(){
@@ -1039,16 +1062,45 @@ function updateObject(o,original,p){
 function stopDrag(revert=false){
   if(!drag)return;
   const d=drag;drag=null;plan.classList.remove('dragging');
-  if(revert&&d.samples){cursor=null;drawOverlay()}
+  if(d.frame!=null)cancelAnimationFrame(d.frame);
+  if(revert&&d.type==='draw'){draft=d.initialDraft;cursor=null;drawOverlay()}
   if(d.before&&d.moved){
     const item=byId(d.id);
-    if(item?.points&&!(openLine(item)?validLine(item.points):validContour(item.points))){revert=true;toast('Точки збігаються або контур перетинає сам себе')}
-    if(revert)project=d.before;
+    if(!revert&&item?.points&&!(openLine(item)?validLine(item.points):validContour(item.points))){revert=true;toast('Точки збігаються або контур перетинає сам себе')}
+    if(revert){project=d.before;selected=d.previous}
     else record(d.before);
     render();
   }
 }
 const pointers=new Map();
+function startPinch(){
+  stopDrag(true);
+  const [a,b]=pointers.values();
+  drag={type:'pinch',span:Math.max(1,distance(a,b)),zoom,point:planPoint(midpoint(a,b))};
+}
+// The two pointer moves arrive separately. Draw the pair once per frame
+// against the original world point, even when the zoom limit is reached.
+function drawPinch(){
+  const [a,b]=pointers.values();
+  drag.frame=null;
+  zoomAt(drag.zoom*distance(a,b)/drag.span,drag.point,midpoint(a,b));
+}
+function endPointer(e,cancel=false){
+  if(!pointers.has(e.pointerId))return false;
+  if(drag?.type==='pinch'){
+    if(drag.frame!=null){
+      cancelAnimationFrame(drag.frame);
+      if(!cancel)drawPinch();
+    }
+    pointers.delete(e.pointerId);
+    drag=null;
+    if(pointers.size>=2)startPinch();
+    return false;
+  }
+  pointers.delete(e.pointerId);
+  if(cancel)stopDrag(true);
+  return !cancel&&!!drag;
+}
 function hitHandle(e,screen){
   const index=Number(e.target.dataset.index);
   if(index>=0)return index;
@@ -1056,7 +1108,7 @@ function hitHandle(e,screen){
   if(!points)return null;
   // Allow a larger touch target, keeping the closest vertex on dense paths.
   const p=planPoint(screen);
-  let radius=(e.pointerType==='touch'?13:7)/s,nearest=null;
+  let radius=(e.pointerType==='touch'?19:7)/s,nearest=null;
   points.forEach((v,i)=>{
     const d=distance(p,v);
     if(d<radius){nearest=i;radius=d}
@@ -1070,9 +1122,8 @@ plan.onpointerdown=e=>{
   const screen=screenPos(e),start=pos(e);
   pointers.set(e.pointerId,screen);
   if(pointers.size>1){
-    stopDrag(true);
-    const [a,b]=pointers.values();
-    drag={type:'pinch',d:distance(a,b),center:midpoint(a,b)};return;
+    if(pointers.size===2)startPinch();
+    return;
   }
   clearHover();
   const item=e.target.closest('[data-id]')?.dataset.id;
@@ -1080,34 +1131,39 @@ plan.onpointerdown=e=>{
   const id=index!=null?selected:item;
   const o=byId(id);
   const type=space||tool==='hand'||e.button===1?'pan':isDrawing()?'draw':edit&&o?'object':'pan';
-  drag={type,screen,start,id,pan:pan.slice(),index,clickable:tool==='select'&&!space&&e.button===0};
+  drag={type,screen,start,id,pan:pan.slice(),index,previous:selected,initialDraft:draft,
+    touch:e.pointerType==='touch',clickable:tool==='select'&&!space&&e.button===0};
   if(type==='draw'&&pointIndex!=null){pointIndex=null;drawOverlay()}
   if(type==='draw'&&tool==='walk')drag.samples=[start];
-  if(type==='object'){
-    drag.before=copy(project);
-    select(id,false);
-  }
+  if(type==='object'&&!drag.touch)startObjectDrag();
 };
+function startObjectDrag(){
+  drag.before=copy(project);
+  select(drag.id,false);
+}
 plan.onpointermove=e=>{
-  const screen=screenPos(e),p=pos(e);
+  const screen=screenPos(e);
   if(pointers.has(e.pointerId))pointers.set(e.pointerId,screen);
+  else if(drag)return;
+  if(drag?.type==='pinch'){
+    if(drag.frame==null)drag.frame=requestAnimationFrame(drawPinch);
+    return;
+  }
+  const p=planPoint(screen).map(snap);
   if(!drag){
+    if(pointers.size)return;
     if(isDrawing()&&pointIndex==null){cursor=p;drawOverlay()}
     else if(e.pointerType!=='touch')preview(e.target.closest('[data-id]')?.dataset.id,e);
     return;
   }
-  if(drag.type==='pinch'){
-    const [a,b]=pointers.values();if(!b)return;
-    const d=distance(a,b),center=midpoint(a,b);
-    if(drag.d&&d)setZoom(d/drag.d,drag.center,center);
-    drag.d=d;drag.center=center;return;
-  }
-  if(distance(screen,drag.screen)>3)drag.moved=true;
+  if(distance(screen,drag.screen)>(drag.touch?6:3))drag.moved=true;
   if(!drag.moved)return;
   if(drag.type==='pan'){
     plan.classList.add('dragging');
     pan=drag.pan.map((v,i)=>v+screen[i]-drag.screen[i]);layout();
   }else if(drag.type==='object'){
+    // A first finger resting on an object may be the start of a pinch.
+    if(!drag.before)startObjectDrag();
     const o=byId(drag.id);
     updateObject(o,drag.before.objects.find(obj=>obj.id===o.id),p);
   }else{
@@ -1123,11 +1179,9 @@ plan.onpointermove=e=>{
   }
 };
 plan.onpointerup=e=>{
-  pointers.delete(e.pointerId);
-  if(!drag)return;
+  if(!endPointer(e))return;
   const d=drag;
   stopDrag();
-  if(d.type==='pinch')return;
   if(!d.moved&&d.index!=null&&(
     d.type==='object'&&byId(d.id)?.points||
     d.type==='draw'&&drawingPoints()&&d.index>0&&d.index<draft.length-1
@@ -1148,7 +1202,10 @@ plan.onpointerup=e=>{
     place(p,double);
   }else if(!d.moved&&d.clickable)select(d.id||null);
 };
-plan.onpointercancel=e=>{pointers.delete(e.pointerId);stopDrag(true)};
+plan.onpointercancel=e=>endPointer(e,true);
+plan.onlostpointercapture=e=>{if(e.target===plan)endPointer(e,true)};
+// Keep Safari's page zoom out of gestures on the plan.
+plan.addEventListener('gesturestart',e=>e.preventDefault(),{passive:false});
 plan.onpointerleave=()=>{if(!drag){cursor=null;clearHover();drawOverlay()}};
 plan.addEventListener('wheel',e=>{
   e.preventDefault();
