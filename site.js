@@ -32,7 +32,7 @@ const siteGroups={
 };
 // Remove hand jitter while keeping the ends and significant bends editable.
 // Iterative Ramer–Douglas–Peucker avoids recursion on long pen strokes.
-function simplifyWalk(samples,tolerance){
+function simplifyStroke(samples,tolerance){
   const end=samples.length-1;
   if(end<2)return samples;
   const keep=new Set([0,end]),stack=[[0,end]];
@@ -54,7 +54,7 @@ function simplifyWalk(samples,tolerance){
   }
   return samples.filter((_,i)=>keep.has(i));
 }
-function walkPath(o){
+function strokePath(o){
   if(!o.points){
     // The original survey stores normalized cubic segments inside a bounding box.
     const curve=o.curve||[['m',[.25,0]],['c',[.25,.65],[.75,.35],[.75,1]]];
@@ -81,32 +81,32 @@ function walkSurface(o,d,color,width){
   // SVG uses one linecap per path. Add the single rounded end as a disc.
   let point=o.points?.at(start?0:-1);
   if(!point){
-    const curve=walkGeometry(o);
+    const curve=strokeGeometry(o);
     const p=curve.getPointAtLength(start?0:curve.getTotalLength());
     point=[p.x,p.y];
   }
   return stroke+`<circle cx="${point[0]}" cy="${point[1]}" r="${width/2}" fill="${color}"/>`;
 }
 function walkArt(o,preview=false){
-  const d=walkPath(o);
+  const d=strokePath(o);
   return walkSurface(o,d,'#a79982',o.weight+.04)+walkSurface(o,d,o.color||'#e4d8c2',o.weight)+
     path(d,'none',preview?`stroke="#17684b" stroke-width="${1.5/s}" stroke-dasharray="${5/s} ${4/s}"`:
       'stroke="transparent" stroke-width="10" vector-effect="non-scaling-stroke"');
 }
-function walkGeometry(o){
+function strokeGeometry(o){
   const curve=document.createElementNS('http://www.w3.org/2000/svg','path');
-  curve.setAttribute('d',walkPath(o));
+  curve.setAttribute('d',strokePath(o));
   return curve;
 }
 function editableWalkPoints(o){
   if(o.points)return o.points;
-  const curve=walkGeometry(o),length=curve.getTotalLength();
+  const curve=strokeGeometry(o),length=curve.getTotalLength();
   const count=clamp(Math.ceil(length/.1),2,4096);
   const samples=Array.from({length:count+1},(_,i)=>{
     const {x,y}=curve.getPointAtLength(length*i/count);
     return [precise(x),precise(y)];
   });
-  return simplifyWalk(samples,.015);
+  return simplifyStroke(samples,.015);
 }
 function landscapeSymbol(o){
   const b=box(o);

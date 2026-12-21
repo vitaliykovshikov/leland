@@ -1,5 +1,7 @@
 // Lucide icons. See LICENSE-icons.txt
 const icons = {
+  "Curve": "<path d='M3 18C3 2 21 22 21 6'/><circle cx='3' cy='20' r='1.5'/><circle cx='21' cy='4' r='1.5'/>",
+  "Circle": "<circle cx='12' cy='12' r='9.5'/><path d='M5.3 18.7 18.7 5.3'/><circle cx='12' cy='12' r='1'/>",
   "Pergola": "<path d='M2 6h20M3 10h18M5 10v11m14-11v11M5 15l5-5m9 5-5-5M5 4v3m5-3v3m4-3v3m5-3v3'/>",
   "FirePit": "<path d='M10 15c-5-2-3-7-1-9 0 2 1 3 2 3 2-2 2-5 1-7 7 5 7 11 2 13m-9 2 14 4m0-4L5 21'/>",
   "Grill": "<path d='M3 10h18l-2 5H5zM8 15l-2 6m10-6 2 6M7 18h10M7 7c2-2-2-2 0-4m5 4c2-2-2-2 0-4m5 4c2-2-2-2 0-4'/>",

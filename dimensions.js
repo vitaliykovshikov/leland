@@ -1,20 +1,22 @@
 // Lengths stay in metres. Layout and line weights are computed in screen pixels.
 let showMeasurements=true,showEditSurvey=false;
 const metres=n=>num(n)+' м';
+const diameterText=n=>'Ø '+Number(n.toFixed(4)).toString().replace('.',',')+' м';
 const roundStructures=['firePit','fountain','well','manhole'];
 const roundStructure=o=>roundStructures.includes(o.kind);
-const roundObject=o=>o.kind==='tree'||o.kind==='shrub'||roundStructure(o);
+const roundObject=o=>o.kind==='circle'||o.kind==='tree'||o.kind==='shrub'||roundStructure(o);
 const edgeLengths=points=>points.map((p,i)=>distance(p,points[(i+1)%points.length]));
 
-function walkLength(o){
-  return walkGeometry(o).getTotalLength();
+function strokeLength(o){
+  return strokeGeometry(o).getTotalLength();
 }
+const lineMeasure=o=>smoothLine(o)?'≈ '+metres(strokeLength(o)):metres(lineLength(o.points));
 
 function sizeDescription(o){
-  if(roundObject(o))return 'Ø '+metres(o.w);
+  if(roundObject(o))return diameterText(o.w);
   if(o.kind==='road')return metres(lineLength(o.points))+' · шир. '+metres(o.weight);
-  if(o.kind==='walk')return '≈ '+metres(walkLength(o))+' · шир. '+metres(o.weight);
-  if(openLine(o))return metres(lineLength(o.points));
+  if(o.kind==='walk')return '≈ '+metres(strokeLength(o))+' · шир. '+metres(o.weight);
+  if(openLine(o))return lineMeasure(o);
   if(o.points)return 'Периметр '+metres(edgeLengths(o.points).reduce((a,b)=>a+b,0));
   return num(o.w)+' × '+metres(o.h);
 }
@@ -24,7 +26,8 @@ function objectMetrics(o){
   if(amount(o))html+=metric(o.kind==='road'?'Довжина по осі':o.kind==='line'||o.kind==='redline'?'Довжина':o.kind==='vine'?'Кількість':roundObject(o)?'Діаметр':'Площа',amount(o));
   if(o.kind==='vine')html+=metric('Довжина',metres(distance(...o.points)))+metric('Крок',metres(distance(...o.points)/(o.count-1)));
   if(o.kind==='road')html+=metric('Ширина дороги',metres(o.weight));
-  if(o.kind==='walk')html+=metric('Довжина по осі','≈ '+metres(walkLength(o)))+metric('Ширина доріжки',metres(o.weight));
+  if(o.kind==='circle')html+=metric('Площа',num(area(o))+' м²');
+  if(o.kind==='walk')html+=metric('Довжина по осі','≈ '+metres(strokeLength(o)))+metric('Ширина доріжки',metres(o.weight));
   if(edit&&o.points&&!openLine(o)){
     const lengths=edgeLengths(o.points);
     html+=metric('Периметр',metres(lengths.reduce((a,b)=>a+b,0)))+
@@ -40,7 +43,7 @@ function syncMetrics(o){
   const metrics=$('objectMetrics');
   if(!metrics||metrics.dataset.object!==o.id)return;
   metrics.innerHTML=objectMetrics(o);
-  const b=box(o);
+  const b=fieldBounds(o);
   for(const field of $('details').querySelectorAll('input[type=number]')){
     if(field===document.activeElement)continue;
     const key=field.name;
@@ -83,7 +86,7 @@ function dimensionOverlay(active,construction){
     const [x,y]=screen(a),[u,v]=screen(b),pixels=length*s;
     if(Math.max(x,u)<-60||Math.min(x,u)>W+60||Math.max(y,v)<-60||Math.min(y,v)>H+60)return;
     const angle=Math.atan2(v-y,u-x),nx=side*Math.sin(angle),ny=-side*Math.cos(angle);
-    const text=prefix+metres(length);
+    const text=prefix==='Ø '?diameterText(length):prefix+metres(length);
     const short=pixels<text.length*7+18;
     if(!primary&&short&&pixels<26)return;
     // Keep the label on the visible portion when the endpoints are off screen.
@@ -133,7 +136,7 @@ function dimensionOverlay(active,construction){
   const focus=construction||active||byId(hover);
   if(focus&&!focus.hidden){
     const p=focus.points||corners(focus);
-    if(drawnWalk(focus)){
+    if(drawnWalk(focus)||smoothLine(focus)){
       const [x,y]=screen(anchor(focus));
       caption(x,y+25,0,sizeDescription(focus),true,true);
     }else if(focus.kind==='road'){
@@ -154,7 +157,7 @@ function dimensionOverlay(active,construction){
         caption(x,y+21,0,sizeDescription(focus),true,true);
       }
     }
-    if(focus.points&&!drawnWalk(focus)&&!segment(focus)&&focus===active){
+    if(focus.points&&!drawnWalk(focus)&&!smoothLine(focus)&&!segment(focus)&&focus===active){
       const lengths=edgeLengths(p);
       p.forEach((point,i)=>{
         const [x,y]=screen(point);
@@ -169,6 +172,13 @@ function dimensionOverlay(active,construction){
     if(focus||o.hidden||o.kind==='parcel'||o.kind==='text'||o.kind==='borderPlants')continue;
     const b=box(o);
     if(polylineKind(o.kind)){polyline(o.points,false);continue}
+    if(multiLine(o)){
+      if(smoothLine(o)){
+        const [x,y]=screen(anchor(o));
+        caption(x,y+18,0,lineMeasure(o));
+      }else polyline(o.points,false);
+      continue;
+    }
     if(segment(o)){
       if(distance(...o.points)*s>92&&o.kind==='line')edge(...o.points,1,false);
       continue;

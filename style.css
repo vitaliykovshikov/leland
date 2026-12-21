@@ -66,6 +66,16 @@ main,#stage,#list{flex:1;display:flex;min-height:0;min-width:0;position:relative
 .collapsed aside{display:none}
 #instruction{left:50%;transform:translateX(-50%);bottom:var(--inset);padding:11px 15px;max-width:50%;font-size:13px;text-align:center;gap:10px;line-height:1.4}
 #instruction button{min-width:24px;height:24px}
+#circleSize{display:flex;align-items:center;gap:8px;white-space:nowrap}
+#circleSize input{width:90px;padding:7px;border:1px solid #b8ccbf;border-radius:7px;font-size:16px}
+#circleSize button{height:36px;min-width:36px;padding:0}
+#instruction:has(#circleSize){padding:7px 9px 7px 14px;width:max-content}
+.lineOptions{display:grid;gap:5px;font-size:12px;color:#56665d}
+.lineOptions [role=group]{display:flex;gap:3px}
+#instruction .lineOptions button{flex:1 1 auto;padding:0 9px;height:32px;font-size:13px}
+#instruction .lineOptions [aria-pressed=true]{background:var(--pale);color:var(--green);font-weight:650}
+#instruction:has(.lineOptions){width:max-content;padding:7px 9px}
+#instruction #finish{width:34px;height:34px;padding:0}
 #removePoint{font-size:13px;padding:0 12px;gap:6px;white-space:nowrap;z-index:1}
 #removePoint:hover{background:#fef1ef}
 #plan [data-index="-1"]{pointer-events:none}
@@ -165,14 +175,14 @@ dialog p{line-height:1.5;margin:12px 0;color:#4e5c52}
   #scale{font-size:12px}
   #instruction{max-width:95%}
 }
-@media(max-height:660px) and (min-width:621px){
+@media(max-height:710px) and (min-width:621px){
   #tools{max-height:calc(100% - 100px);overflow:auto}
   #tools button{height:31px}
 }
 #plan:not(.edit) .editGrid{display:none}
 @media(max-width:470px){
   #tools{gap:0;padding:3px}
-  #tools button{min-width:clamp(26px,calc((100vw - 102px) / 10),33px);width:clamp(26px,calc((100vw - 102px) / 10),33px)}
+  #tools button{min-width:clamp(26px,calc((100vw - 102px) / 11),33px);width:clamp(26px,calc((100vw - 102px) / 11),33px)}
   #tools .divider{margin:0 2px}
   #tools .icon{width:18px;height:18px}
 }
