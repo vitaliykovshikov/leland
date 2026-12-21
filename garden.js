@@ -206,15 +206,80 @@ const garden = (() => {
       range(3,i=>path(`M.28 ${.9+i*.18}a${1.2-i*.18} ${1.2-i*.18} 0 0 1 0 ${2.4-i*.36}`,'#e1ffff','fill-opacity=".19" '+outline('#e6fcf8',.032)))+
       line('M5.1 .05V.6M5.65 .05V.6M5.1 .32h.55M5.1 .53h.55','#517e80',.076)+line('M5.09 .05V.6M5.64 .05V.6M5.1 .32h.55M5.1 .53h.55','#f9fcf9',.04);
   }
-  function parking(){
-    return rect(0,0,5,6,'url(#stone)',.03,outline('#95978b',.045))+`<g transform="translate(1.35 .71)">`+
-      rect(.17,.19,2.37,4.63,'#424338',.49,'opacity=".26"')+rect(0,0,2.3,4.56,'url(#carPaint)',.49,outline('#696f68',.053))+
+  function car(){
+    return rect(.17,.19,2.37,4.63,'#424338',.49,'opacity=".26"')+rect(0,0,2.3,4.56,'url(#carPaint)',.49,outline('#696f68',.053))+
       rect(-.12,1.3,2.54,.17,'white',.07,outline('#666f67',.036))+
       path('M.18 1.1Q1.15 .8 2.12 1.1V3.89Q1.15 4.1 .18 3.89Z','url(#glass)')+
       rect(.37,1.7,1.56,1.68,'#fff',.15,outline('#bfcbc7',.042))+
       line('M.13 .95L.44 1.8M2.17 .95L1.86 1.8M.17 4L.42 3.29M2.13 4L1.88 3.29M.12 2.5H.4M2.18 2.5H1.9','#efefeb',.074)+
-      line('M.22 4.26l.4 .09M2.08 4.26l-.4 .09','#b66a4d',.097)+line('M.25 .38l.42 -.16M2.05 .38L1.63 .22','#aab5ac',.084)+'</g>';
+      line('M.22 4.26l.4 .09M2.08 4.26l-.4 .09','#b66a4d',.097)+line('M.25 .38l.42 -.16M2.05 .38L1.63 .22','#aab5ac',.084);
   }
+  function parking(){
+    return rect(0,0,5,6,'url(#stone)',.03,outline('#95978b',.045))+`<g transform="translate(1.35 .71)">${car()}</g>`;
+  }
+  function pergola(color='#bc8651'){
+    const timber=outline('#654428',.028);
+    return rect(.14,.14,3.72,2.72,'#dcc8a72b')+
+      range(10,i=>rect(.25+i*.4,.12,.13,2.88,'#40332038',.015))+
+      range(2,i=>rect(.04,.2+i*2.39,3.92,.21,color,.025,timber))+
+      range(10,i=>{
+        const x=.13+i*.4;
+        return rect(x,.02,.14,2.96,color,.014,timber)+line(`M${x+.04} .05v2.9`,'#fff2cd88',.035);
+      })+
+      range(4,i=>{
+        const x=.18+3.64*(i%2),y=.28+2.44*Math.floor(i/2);
+        return rect(x-.115,y-.115,.23,.23,color,.02,timber)+circle(x,y,.035,'#fff1cd');
+      });
+  }
+  function firePit(color='#baa993'){
+    return circle(0,0,.485,color,outline('#645748',.03))+
+      range(12,i=>`<g transform="rotate(${i*30})">${line('M0 -.34V-.48','#54453899',.018)}</g>`)+
+      circle(0,0,.35,'#3c312d',outline('#716354',.022))+
+      range(2,i=>`<g transform="rotate(${i?35:-35})">${rect(-.29,-.05,.58,.1,'#9c5534',.025,outline('#341e13',.016))}${line('M-.25 -.02H.25','#e79850',.018)}</g>`)+
+      path('M0 .21C-.19 .21-.24 .02-.12-.12Q-.12-.04-.08-.025Q.02-.12-.02-.28C.1-.19 .16-.1 .13 0L.2-.075Q.24 .17 0 .21Z','#ff792f',outline('#a73d1c',.012))+
+      path('M0 .17Q-.13 .14-.07 .02L-.035 .06Q.025 0 .015-.09Q.18 .1 0 .17Z','#ffe283');
+  }
+  function grill(color='#657079'){
+    return rect(.01,.07,.98,.34,'none',.045,outline('#363531',.02))+
+      rect(.07,.02,.86,.44,color,.03,outline('#322f2c',.021))+
+      rect(.13,.075,.74,.33,'#352e2a',.015)+
+      range(18,i=>circle(.18+i%6*.128,.125+Math.floor(i/6)*.11,.047,['#d65527','#7a4433','#ffad4a','#534643'][i%4]))+
+      range(7,i=>{
+        const x=.18+i*.107;
+        return line(`M${x} .04V.47`,'#efe5d1',.014)+rect(x-.02,.385,.04,.11,'#a86434',.01,outline('#54381e',.009));
+      });
+  }
+  function carport(color='#6e96a4'){
+    return rect(.04,.04,3.52,5.92,'#dce2df',.04)+
+      `<g transform="translate(.65 .71)">${car()}</g>`+
+      rect(.04,.04,3.52,5.92,color,.04,'fill-opacity=".33" '+outline('#405561',.07))+
+      range(8,i=>line(`M${.32+i*.42} .09v5.82`,'#ffffff77',.034))+
+      range(3,i=>rect(.06,.22+i*2.7,3.48,.16,color,.018,outline('#42535c',.026)))+
+      range(6,i=>rect(.025+i%2*3.3,.18+Math.floor(i/2)*2.7,.25,.25,color,.02,outline('#31404a',.04)));
+  }
+  function shed(color='#698571'){
+    return rect(.03,.03,3.54,2.34,color,.025,outline('#39493f',.06))+
+      rect(.065,1.2,3.47,1.13,'#16271e40')+
+      range(11,i=>line(`M${.3+i*.3} .055v2.29`,'#101c182e',.045)+line(`M${.34+i*.3} .055v2.29`,'#ffffff52',.025))+
+      rect(.03,1.115,3.54,.17,color,.02,outline('#2e3933',.03))+
+      line('M.06 1.155H3.54','#ffffff80',.032)+
+      rect(1.15,2.22,1.3,.15,'#cda974',.015,outline('#564739',.035))+line('M1.8 2.22v.15','#564739',.035);
+  }
+  function carportShed(color){
+    return shed(color)+`<g transform="translate(0 2.4)">${carport(color)}</g>`;
+  }
+  function birdFeeder(color='#b15e39'){
+    const edge=outline('#694329',.015);
+    return rect(.035,.026,.53,.46,'#dca363',.022,edge)+
+      rect(.064,.06,.472,.39,'#865130',.013)+
+      range(15,i=>circle(.1+i%8*.056,.357+Math.floor(i/8)*.052,.019,i%3?'#f5ce74':'#fff1cc'))+
+      rect(.01,.01,.58,.3,color,.018,edge)+rect(.02,.16,.56,.14,'#45241838')+
+      line('M.01 .16H.59','#ffdda5',.024)+
+      path('M.51 .42L.59 .48 .49 .46Q.34 .46 .38 .37Q.44 .3 .51 .42Z','#487083',outline('#263e45',.01))+
+      circle(.39,.374,.046,'#304552')+circle(.378,.363,.009,'white')+
+      path('M.35 .36L.304 .384 .35 .39Z','#ffb633')+path('M.417 .39Q.46 .38 .504 .443Q.428 .438 .417 .39Z','#aac5c3');
+  }
+  const outdoor={pergola,grill,carport,carportShed,shed,birdFeeder};
   function beds(tint=art=>art){
     return rect(0,0,6.4,5.4,'#e2d8bd',.12,outline('#ab9e73',.04))+
       range(6,i=>{
@@ -238,5 +303,5 @@ const garden = (() => {
     if(kind==='tree')return range(4,i=>use('tree'+i,1,1));
     return shapes[kind]();
   }
-  return { definitions, species, beds, fountain, well, manhole, symbol, use, rect, path, line, range };
+  return { definitions, species, beds, fountain, well, manhole, firePit, outdoor, symbol, use, rect, path, line, range };
 })();

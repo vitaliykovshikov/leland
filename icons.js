@@ -1,5 +1,12 @@
 // Lucide icons. See LICENSE-icons.txt
 const icons = {
+  "Pergola": "<path d='M2 6h20M3 10h18M5 10v11m14-11v11M5 15l5-5m9 5-5-5M5 4v3m5-3v3m4-3v3m5-3v3'/>",
+  "FirePit": "<path d='M10 15c-5-2-3-7-1-9 0 2 1 3 2 3 2-2 2-5 1-7 7 5 7 11 2 13m-9 2 14 4m0-4L5 21'/>",
+  "Grill": "<path d='M3 10h18l-2 5H5zM8 15l-2 6m10-6 2 6M7 18h10M7 7c2-2-2-2 0-4m5 4c2-2-2-2 0-4m5 4c2-2-2-2 0-4'/>",
+  "Carport": "<path d='M2 7l10-4 10 4M3 7v14M21 7v14M6 18v-4l2-4h8l2 4v4H6zm0-4h12M8 18v2m8-2v2'/>",
+  "CarportShed": "<path d='M2 7l10-4 10 4M3 7v14M21 7v14h-6V7M5 18v-4l2-4h4l2 4v4H5zm0-4h8M6 18v2m6-2v2m5-10h2m-2 4h2m-2 4h2'/>",
+  "Shed": "<path d='M2 9l10-6 10 6M4 8v13h16V8M8 21V11h8v10m-8-10 8 10m0-10L8 21'/>",
+  "BirdFeeder": "<path d='M12 2v3M3 10l9-5 9 5H3zm2 0v7m14-7v7M3 17h18l-2 3H5zM8 15l1-1m3 1 .5-.5m3.5.5-1-1'/>",
   "Manhole": "<circle cx='12' cy='12' r='10'/><circle cx='12' cy='12' r='7'/><path d='M9 9h6m-8 3h10m-8 3h6'/>",
   "Well": "<path d='M2 8 12 2l10 6H2ZM6 8v7m12-7v7M4 15h16v6H4zM12 8v3m-2 0h4l-.5 4h-3zM4 18h16m-8 0v3m-4-6v3m8-3v3'/>",
   "Fountain": "<path d='M3 14h18c-.5 3-3.6 4-9 4s-8.5-1-9-4ZM12 18v3m-4 0h8M12 14V5m0 6C10 4 4 4 3 9m9 2c2-7 8-7 9-2M7 12l-1-1m11 1 1-1M12 2v.5'/>",
