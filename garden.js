@@ -168,6 +168,36 @@ const garden = (() => {
       ring(.124,'#e1d7bd','#757870',.013)+ring(.089,'#46a7bc','#fff8e6',.014)+
       ring(.045,'#defbff','#ffffff',.012)+circle(-.01,-.01,.022,'#fff');
   }
+  // Top view of a stone well with a wooden windlass. The outer diameter is one unit.
+  function well(color){
+    const wood=outline('#513722',.018);
+    return circle(0,0,.488,color||'#d6c5a7',outline('#635442',.024))+
+      range(12,i=>`<g transform="rotate(${i*30+15})">${line('M0 -.34V-.48','#46382688',.014)}</g>`)+
+      circle(0,0,.458,'none',outline('#ffffff66',.014))+
+      circle(0,0,.337,'#153845',outline('#54493a',.022))+
+      circle(.018,.032,.29,'#347788')+
+      line('M-.18 .15Q-.08 .25 .04 .22M.08 .21l.06 -.03M.06 -.2l.1 .05','#8acacc',.019)+
+      rect(-.411,-.05,.822,.12,'#b87940',.025,wood)+
+      line('M-.32 -.018H.32','#efbc7c',.018)+
+      range(2,i=>rect(i*.79-.45,-.098,.11,.196,'#976034',.016,wood))+
+      rect(-.085,-.068,.17,.15,'#f4db9f',.018,wood)+
+      range(4,i=>rect(-.06+i*.035,-.062,.012,.138,'#a07849'))+
+      line('M.434 0V.158H.367','#423a31',.034)+circle(.365,.158,.034,'#cb9259',wood);
+  }
+  function manhole(color){
+    const metal=color||'#657571';
+    const ribs=range(5,i=>{
+      const y=(i-2)*.105,x=round(Math.sqrt(.29**2-y**2));
+      return rect(-x,y-.02,2*x,.04,'#17252188',.018)+
+        rect(-x,y-.033,2*x,.021,'#ffffff66',.01);
+    });
+    return circle(0,0,.485,metal,outline('#2d3937',.03))+
+      circle(0,0,.444,'none',outline('#ffffff66',.018))+
+      circle(0,0,.392,'none',outline('#192523',.032))+
+      circle(0,0,.36,'none',outline('#ffffff55',.012))+
+      `<g transform="rotate(-45)">${ribs}</g>`+
+      range(2,i=>rect(-.06,i*.61-.325,.12,.04,'#172321',.018,outline('#ffffff66',.009)));
+  }
   function pool(){
     return rect(-.35,-.35,7.2,4.9,'url(#wood)',.12,outline('#b59970',.04))+rect(-.35,-.35,7.2,4.9,'url(#slat)',.12)+
       rect(0,0,6.5,4.2,'#fff9ed',.4,outline('#95896b',.04))+
@@ -208,5 +238,5 @@ const garden = (() => {
     if(kind==='tree')return range(4,i=>use('tree'+i,1,1));
     return shapes[kind]();
   }
-  return { definitions, species, beds, fountain, symbol, use, rect, path, line, range };
+  return { definitions, species, beds, fountain, well, manhole, symbol, use, rect, path, line, range };
 })();

@@ -1,5 +1,7 @@
 // Lucide icons. See LICENSE-icons.txt
 const icons = {
+  "Manhole": "<circle cx='12' cy='12' r='10'/><circle cx='12' cy='12' r='7'/><path d='M9 9h6m-8 3h10m-8 3h6'/>",
+  "Well": "<path d='M2 8 12 2l10 6H2ZM6 8v7m12-7v7M4 15h16v6H4zM12 8v3m-2 0h4l-.5 4h-3zM4 18h16m-8 0v3m-4-6v3m8-3v3'/>",
   "Fountain": "<path d='M3 14h18c-.5 3-3.6 4-9 4s-8.5-1-9-4ZM12 18v3m-4 0h8M12 14V5m0 6C10 4 4 4 3 9m9 2c2-7 8-7 9-2M7 12l-1-1m11 1 1-1M12 2v.5'/>",
   "Road": "<path d='M3 21 7 3M21 21 17 3M12 3v3m0 4v4m0 4v3'/>",
   "House": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>",

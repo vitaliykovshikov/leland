@@ -14,6 +14,8 @@ const settings = {
   house:['Будинок','House','#fbeae0','#ae5d34',11,8],
   deck:['Тераса','Fence','#f8efdc','#9b7037',4,6],
   fountain:['Фонтан','Fountain','#dff3f6','#247d91',1.2,1.2],
+  well:['Криниця','Well','#f4ebdc','#86633f',1.2,1.2],
+  manhole:['Люк','Manhole','#e5ebea','#506460',.8,.8],
   pool:['Басейн','Waves','#def3fa','#2b819e',6.5,4.2],
   parking:['Парковка','CarFront','#ebeff2','#596875',5,6],
   path:['Доріжка','Route','#f1eee6','#8c7753'],
@@ -67,7 +69,7 @@ function validate(data){
     if(o.species!=null&&(typeof o.species!=='string'||!Object.hasOwn(garden.species,o.species)||garden.species[o.species].kind!==o.kind))throw Error();
     if(o.qty!=null||o.minScale!=null&&!validNum(o.minScale))throw Error();
     if(o.kind==='parcel'&&!o.color)throw Error();
-    if(o.kind==='fountain'&&o.w!==o.h)throw Error();
+    if(roundStructure(o)&&o.w!==o.h)throw Error();
     if(o.originalColor!=null&&(!o.color||typeof o.originalColor!=='string'||!/^#[0-9a-f]{6}$/i.test(o.originalColor)))throw Error();
     if(o.group&&(!Object.hasOwn(siteGroups,o.group)||typeof o.group!=='string'))throw Error();
     if(o.kind==='walk'){
@@ -114,7 +116,7 @@ let draft=[], cursor=null, drag=null, space=false, undo=[],redo=[];
 const byId=id=>project.objects.find(o=>o.id===id);
 const plant=o=>['tree','borderPlants','shrub'].includes(o.kind);
 const plantKinds=new Set(['tree','borderPlants','shrub','forest','orchard','vine','flower','beds','raised']);
-const structures=new Set(['house','deck','gazebo','base','greenhouse','pool','fountain','entry','stairs','compost','septic','parking','concrete']);
+const structures=new Set(['house','deck','gazebo','base','greenhouse','pool',...roundStructures,'entry','stairs','compost','septic','parking','concrete']);
 const categories=[
   ['structures','Споруди','House'],['vegetation','Рослини','Leaf'],['other','Інше','LandPlot']
 ];
@@ -247,7 +249,7 @@ function baseArtwork(o){
   if(Object.hasOwn(siteKinds,kind))return siteSymbol(o);
   if(kind==='house'&&o.vertical)return `<use href="#sym-house" transform="translate(${x+w} ${y}) rotate(90) scale(${h/11} ${w/8})"/>`;
   if(kind==='beds'&&color)return `<g transform="translate(${x} ${y}) scale(${w/width} ${h/height})">${garden.beds(art=>tintArtwork(art,color))}</g>`;
-  if(kind==='fountain')return `<g transform="translate(${x+w/2} ${y+h/2}) scale(${w})">${garden.fountain(color)}</g>`;
+  if(roundStructure(o))return `<g transform="translate(${x+w/2} ${y+h/2}) scale(${w})">${garden[kind](color)}</g>`;
   if(kind==='road')return roadArt(o.points,o.weight,o.markings,color);
   if(kind==='redline')return path(shape(o),'none',`stroke="${color||'#f20e16'}" stroke-width=".255" stroke-linejoin="round" stroke-linecap="round"`)+
     path(shape(o),'none','stroke="transparent" stroke-width="13" vector-effect="non-scaling-stroke"');
@@ -395,7 +397,7 @@ function row(o,expanded=false){
 }
 function list(){
   const q=$('query').value.toLowerCase().trim(),objects=project.objects;
-  const order=['house','deck','fountain','pond','dugout','forest','road','redline','gazebo','base','greenhouse','compost','orchard','septic','concrete','pool','parking','path','beds','stairs','entry','parcel',...Object.keys(settings)];
+  const order=['house','deck',...roundStructures,'pond','dugout','forest','road','redline','gazebo','base','greenhouse','compost','orchard','septic','concrete','pool','parking','path','beds','stairs','entry','parcel',...Object.keys(settings)];
   const rows=objects.filter(o=>!groupOf(o)).sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind));
   for(const [id,[name,kind]] of Object.entries(siteGroups)){
     const items=members(id);
@@ -925,7 +927,7 @@ function place(p,double=false){
     const o=preset?make(preset.kind,{species:key,name:preset.name,w:preset.diameter,h:preset.diameter}):make(key);
     if(o.w){o.x=snap(p[0]-o.w/2);o.y=snap(p[1]-o.h/2)}
     if(landscape(o))o.points=landscapeOutlines[o.kind].map(([x,y])=>[snap(p[0]+x),snap(p[1]+y)]);
-    if(plant(o)||o.kind==='fountain')o.showLabel=false;
+    if(plant(o)||roundStructure(o))o.showLabel=false;
     if(o.kind==='raised')o.group='raised';
     if(o.kind==='flower')o.group='flowers';
     if(o.kind==='walk')o.group='walks';
@@ -1115,7 +1117,7 @@ function plantMenu(button){
   ]);
 }
 function insertMenu(button){
-  const kinds=['road','redline','house','deck','pool','fountain','parking','beds','tree',...Object.keys(siteKinds)];
+  const kinds=['road','redline','house','deck','pool',...roundStructures,'parking','beds','tree',...Object.keys(siteKinds)];
   popup(button,[
     ['Leaf','Рослини<span class="end submenu">'+icon('ChevronDown')+'</span>',()=>plantMenu(button)],null,
     ['Route','Намалювати доріжку',()=>setTool('walk')],
