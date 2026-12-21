@@ -99,6 +99,17 @@ h2{font-weight:650;font-size:19px;letter-spacing:-.45px}
 .rowMain:hover,.rowMain:disabled{background:none}
 .badge{border-radius:10px;display:inline-grid;place-items:center;width:35px;height:35px;flex:none}
 .badge .icon{width:20px;height:20px}
+.withPhoto{display:flex;position:relative;flex:none}
+.withPhoto>span:last-child{position:absolute;right:-4px;bottom:-3px;padding:2px;background:var(--green);color:white;border:2px solid white;border-radius:6px}
+.withPhoto>span:last-child .icon{width:12px;height:12px}
+#photoUrl[aria-invalid=true]{border-color:#bb4b3b}
+#photoError{margin:6px 0;color:#ab392c;font-size:12px;line-height:1.4}
+#photoActions{display:flex;align-items:center;gap:6px;margin:9px 0 15px}
+#openPhoto{display:flex;align-items:center;gap:10px;padding:10px 12px;flex:1;min-width:0;font-size:14px;font-weight:550;text-decoration:none;background:var(--pale);color:var(--green);border-radius:9px}
+#openPhoto:hover{background:#daeddf}
+#openPhoto span{min-width:0}
+#openPhoto small{display:block;margin-top:2px;color:#51685b;font-size:12px;font-weight:400}
+#openPhoto .icon:last-child{margin-left:auto;width:16px}
 .rowName{font-size:14px;font-weight:550}
 .amount{margin-left:auto;font-size:13px;font-weight:400;color:#78817b;white-space:nowrap}
 .see{color:#849088;width:32px;min-width:32px;margin-left:4px}
@@ -264,6 +275,17 @@ dialog.library{width:min(560px,94vw);padding:22px}
 .customTint{gap:8px;width:max-content;cursor:pointer;color:var(--green);font-size:12px}
 .customTint input{width:33px;height:26px;cursor:pointer;background:white;border:1px solid var(--border);border-radius:6px;padding:1px 3px}
 .speciesIcon{width:34px;height:34px;display:block;flex:none}
-#menu .speciesOption{height:46px;gap:10px}
-#menu .speciesOption small{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
-#menu .submenu{transform:rotate(-90deg)}
+#menu.catalog{width:min(340px,calc(100vw - 16px));height:min(474px,calc(100dvh - 20px));padding:8px;overflow:hidden}
+#menu .panelHead{padding:0 0 0 8px;gap:5px}
+#menu .panelHead h2{font-size:16px}
+#menu .panelHead button{padding:0;justify-content:center}
+#menu .search{margin:6px 6px 8px;height:40px}
+#catalogItems{overflow-y:auto;overscroll-behavior:contain;min-height:0}
+#catalogItems h3{padding:12px 11px 4px;color:var(--muted);font-size:12px;font-weight:600}
+#catalogItems small{margin-left:auto;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+#catalogItems button{width:100%;text-align:left;height:auto;min-height:46px;padding:5px 10px}
+#catalogItems .catalogGroup{min-height:52px;font-weight:550}
+#catalogItems .catalogGroup>.icon{width:15px;color:var(--muted);transform:rotate(-90deg)}
+#catalogItems .catalogItem>.icon{width:34px;height:20px;color:var(--green)}
+#catalogItems button:is(:hover,:focus-visible){background:#edf5ef;outline-offset:-2px}
+@media(pointer:coarse){#catalogSearch{font-size:16px}}

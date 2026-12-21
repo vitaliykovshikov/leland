@@ -61,6 +61,13 @@ function demo(){
 }
 function polylineKind(kind){return kind==='redline'||kind==='road'}
 const defaultRoadWidth=6;
+function photoLink(value){
+  if(typeof value!=='string'||!/^https?:\/\//i.test(value.trim()))return null;
+  try{
+    const url=new URL(value.trim());
+    return url.hostname&&!url.username&&!url.password?url:null;
+  }catch{return null}
+}
 function validate(data){
   const validNum=n=>Number.isFinite(n)&&Math.abs(n)<=10000;
   const size=n=>validNum(n)&&n>=.1&&n<=1000;
@@ -74,6 +81,7 @@ function validate(data){
   if(data.dimensions&&(!Array.isArray(data.dimensions)||!data.dimensions.every(p=>Array.isArray(p)&&p.length===2&&p.every(point))))throw Error();
   if(data.heights&&(!Array.isArray(data.heights)||!data.heights.every(p=>Array.isArray(p)&&p.length===3&&p.every(validNum))))throw Error();
   for(const o of data.objects){
+    if(o.photoUrl!=null&&!photoLink(o.photoUrl))delete o.photoUrl;
     if(o.kind==='vine'&&(!Number.isInteger(o.count)||o.count<2||o.count>500))throw Error();
     if(o.species!=null&&(typeof o.species!=='string'||!Object.hasOwn(garden.species,o.species)||garden.species[o.species].kind!==o.kind))throw Error();
     if(o.qty!=null||o.minScale!=null&&!validNum(o.minScale))throw Error();
@@ -428,7 +436,8 @@ function speciesIcon(key,color){
   return `<svg class="speciesIcon" viewBox="-1.2 -1.2 2.4 2.4" aria-hidden="true">${tintArtwork(use('species-'+key,0,0),color)}</svg>`;
 }
 function itemBadge(o){
-  return o.species?`<span class="badge">${speciesIcon(o.species,o.color)}</span>`:badge(o.kind,o.color);
+  const marker=o.species?`<span class="badge">${speciesIcon(o.species,o.color)}</span>`:badge(o.kind,o.color);
+  return o.photoUrl?`<span class="withPhoto">${marker}<span title="Є фото" aria-label="Є фото">${icon('Image')}</span></span>`:marker;
 }
 function row(o,expanded=false){
   return `<div class="row ${o.hidden?'off':''}" data-row="${o.id}"><button class="rowMain" ${o.qty?'aria-expanded="'+expanded+'"':''}>${itemBadge(o)}<span class="rowName"><span class="cut">${esc(o.name)}</span>${edit&&!o.qty&&!roundObject(o)&&(!openLine(o)||drawnWalk(o))?'<small class="cut">'+sizeDescription(o)+'</small>':''}</span><span class="amount">${o.qty!=null?o.qty+' шт.':amount(o)}</span>${o.qty?icon('ChevronDown'):''}</button>
@@ -791,6 +800,42 @@ function colorPicker(o){
     <label class="customTint"><input name="color" type="color" value="${current||settings[o.kind][3]}">Власний колір</label>
   </div>`;
 }
+function photoControls(){
+  return `<div id="photoActions" hidden>
+    <a id="openPhoto" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
+      ${icon('Image')}<span>Відкрити фото<small class="cut" dir="ltr"></small></span>${icon('ExternalLink')}
+    </a>
+    ${edit?'<button data-action="remove-photo" title="Прибрати посилання" aria-label="Прибрати посилання">'+icon('X')+'</button>':''}
+  </div>`;
+}
+function syncPhoto(value){
+  const url=photoLink(value),link=$('openPhoto'),input=$('photoUrl');
+  $('photoActions').hidden=!url;
+  if(url){
+    link.href=url.href;
+    link.querySelector('small').textContent=url.host;
+  }else link.removeAttribute('href');
+  if(input){
+    const invalid=!!value.trim()&&!url;
+    input.setAttribute('aria-invalid',String(invalid));
+    $('photoError').hidden=!invalid;
+  }
+}
+function savePhoto(o,value){
+  value=value.trim();
+  if(value&&!photoLink(value)){
+    toast('Посилання не збережено. Введіть адресу з https:// або http://');
+    value=o.photoUrl||'';
+  }
+  $('photoUrl').value=value;
+  syncPhoto(value);
+  if(value===(o.photoUrl||''))return;
+  const before=copy(project);
+  if(value)o.photoUrl=value;
+  else delete o.photoUrl;
+  record(before);list();
+  $('details').querySelector('.titleRow').firstElementChild.outerHTML=itemBadge(o);
+}
 function details(){
   const o=byId(selected),el=$('details');
   const panel=$('openPanel');
@@ -805,11 +850,13 @@ function details(){
   html+=`<div class="titleRow">${itemBadge(o)}<h3>${esc(edit?settings[o.kind][0]:o.name)}</h3></div>`;
   html+=`<div id="objectMetrics" data-object="${o.id}">${objectMetrics(o)}</div>`;
   if(!edit){
-    html+=`<p class="note">${esc(o.note)}</p><button class="outlined" data-action="edit">${icon('Pencil')}Редагувати</button>`;
+    html+=`<p class="note">${esc(o.note)}</p>${photoControls()}<button class="outlined" data-action="edit">${icon('Pencil')}Редагувати</button>`;
   }else{
     const b=fieldBounds(o);
     html+=field(o.kind==='text'?'Текст':'Назва','name',o.name,'text','maxlength="120" required')+
-      `<label class="field">Опис<textarea name="note" maxlength="2000" placeholder="Додаткова інформація">${esc(o.note)}</textarea></label>`;
+      `<label class="field">Опис<textarea name="note" maxlength="2000" placeholder="Додаткова інформація">${esc(o.note)}</textarea></label>`+
+      field('Посилання на фото','photoUrl',o.photoUrl||'','url','id="photoUrl" placeholder="https://…" autocomplete="off" spellcheck="false" aria-describedby="photoError"')+
+      '<p id="photoError" hidden>Адреса має починатися з https:// або http://</p>'+photoControls();
     if(roundObject(o)&&plant(o))html+=speciesPicker(o);
     html+=colorPicker(o);
     if(o.kind==='vine')html+=field('Кількість кущів','count',o.count,'number','min="2" max="500" step="1" required');
@@ -841,6 +888,7 @@ function details(){
     html+='<div class="buttonRow"><button class="primary wide" data-action="done">Готово</button></div>';
   }
   el.innerHTML=html;
+  syncPhoto(o.photoUrl||'');
 }
 function move(o,dx,dy){
   const shift=([x,y])=>[precise(x+dx),precise(y+dy)];
@@ -900,6 +948,7 @@ $('details').addEventListener('focusin',e=>{
 });
 $('details').oninput=e=>{
   const input=e.target,o=byId(selected);
+  if(input.name==='photoUrl')return syncPhoto(input.value);
   if(input.type!=='number'||!o)return;
   if(!input.validity.valid){resetPreview();return}
   const next=copy(o);
@@ -914,6 +963,7 @@ $('details').oninput=e=>{
 $('details').onchange=e=>{
   const input=e.target,key=input.name,o=byId(selected);
   if(!o||!key)return;
+  if(key==='photoUrl')return savePhoto(o,input.value);
   const value=input.type==='number'?input.valueAsNumber:input.type==='checkbox'?input.checked:input.value;
   const valid=input.validity.valid&&(key!=='name'||input.value.trim());
   if(!valid){resetPreview();details();toast('Перевірте значення поля');return}
@@ -946,6 +996,7 @@ $('details').onclick=e=>{
     return;
   }
   switch(e.target.closest('button')?.dataset.action){
+    case 'remove-photo':savePhoto(byId(selected),'');break;
     case 'shape':hidePanel(true);break;
     case 'walk-points':{
       const o=byId(selected),points=editableWalkPoints(o);
@@ -1346,19 +1397,27 @@ $('openPanel').onclick=()=>hidePanel(false);
 $('collapse').onclick=()=>hidePanel(true);
 $('undo').onclick=()=>travel(true);
 $('redo').onclick=()=>travel(false);
-function popup(button,entries){
-  if(!menu.hidden&&popup.anchor===button){menu.hidden=true;return}
-  popup.anchor=button;
-  menu.innerHTML=entries.map((entry,i)=>{
-    if(!entry)return '<div class="divider"></div>';
-    const [name,title,,checked,species]=entry;
-    if(species)return `<button class="speciesOption" data-index="${i}">${speciesIcon(species)}${title}<small>Ø ${num(garden.species[species].diameter)} м</small></button>`;
-    return `<button data-index="${i}">${icon(name)}${title}${checked?'<span class="end">'+icon('Check')+'</span>':''}</button>`;
-  }).join('');
-  menu.hidden=false;menu.scrollTop=0;
+function positionPopup(button){
   const r=button.getBoundingClientRect(),toolbar=button.closest('#tools')&&innerWidth>620;
   menu.style.left=clamp(toolbar?r.right+14:r.left,8,innerWidth-menu.offsetWidth-8)+'px';
   menu.style.top=clamp(toolbar?r.top:r.bottom+9,8,innerHeight-menu.offsetHeight-8)+'px';
+}
+function openPopup(button,html,catalog=false){
+  if(!menu.hidden&&popup.anchor===button){menu.hidden=true;return false}
+  popup.anchor=button;
+  menu.classList.toggle('catalog',catalog);
+  menu.innerHTML=html;
+  menu.hidden=false;menu.scrollTop=0;
+  positionPopup(button);
+  return true;
+}
+function popup(button,entries){
+  const html=entries.map((entry,i)=>{
+    if(!entry)return '<div class="divider"></div>';
+    const [name,title,,checked]=entry;
+    return `<button data-index="${i}">${icon(name)}${title}${checked?'<span class="end">'+icon('Check')+'</span>':''}</button>`;
+  }).join('');
+  if(!openPopup(button,html))return;
   menu.onclick=e=>{
     const selected=e.target.closest('button');
     if(!selected)return;
@@ -1368,22 +1427,84 @@ function popup(button,entries){
 document.addEventListener('pointerdown',e=>{
   if(!menu.contains(e.target)&&!popup.anchor?.contains(e.target))menu.hidden=true;
 });
-function plantMenu(button){
-  popup(button,[
-    ['ArrowLeft','Усі об’єкти',()=>insertMenu(button)],null,
-    ...Object.entries(garden.species).map(([key,v])=>[null,v.name,()=>setTool('put:'+key),false,key])
-  ]);
+
+// The library offers presets and drawing tools. The sidebar groups placed objects.
+const preset=kind=>({kind,title:settings[kind][0],tool:'put:'+kind});
+const drawing=(kind,title=settings[kind][0],mode)=>({kind,title,tool:kind,mode});
+const catalog=[
+  {title:'Споруди',symbol:'house',items:['house','deck','entry','stairs','base','shed','carport','carportShed'].map(preset)},
+  {title:'Рослини',symbol:'tree',items:[
+    ...Object.entries(garden.species).map(([species,v])=>({species,kind:v.kind,title:v.name,tool:'put:'+species})),
+    ...['tree','shrub','forest','orchard'].map(preset)
+  ]},
+  {title:'Сад і город',symbol:'beds',items:['flower','beds','raised','greenhouse','vine','compost'].map(preset)},
+  {title:'Відпочинок і декор',symbol:'pergola',items:['pergola','gazebo','firePit','grill','birdFeeder'].map(preset)},
+  {title:'Вода й комунікації',symbol:'pool',items:['pond','dugout','pool','fountain','well','manhole','septic'].map(preset)},
+  {title:'Дороги й покриття',symbol:'road',items:[
+    drawing('walk','Намалювати доріжку'),{...preset('walk'),title:'Доріжка за шаблоном'},
+    drawing('road'),preset('parking'),preset('concrete')
+  ]},
+  {title:'Креслення та межі',symbol:'parcel',items:[
+    drawing('line','Пряма лінія'),drawing('line','Ламана лінія','broken'),drawing('line','Плавна лінія','smooth'),
+    drawing('circle'),drawing('rect'),drawing('area'),drawing('text'),drawing('redline'),preset('parcel')
+  ]}
+];
+function catalogItem(item,group,index){
+  const {kind,title,species,mode}=item;
+  const graphic=mode==='smooth'?icon('Curve'):mode==='broken'?icon('Waypoints'):icon(settings[kind][1]);
+  const preview=species?speciesIcon(species):graphic;
+  const diameter=species?'<small>'+diameterText(garden.species[species].diameter)+'</small>':'';
+  return `<button class="catalogItem" data-group="${group}" data-item="${index}">${preview}<span>${esc(title)}</span>${diameter}</button>`;
 }
 function insertMenu(button){
-  const kinds=['road','redline','house','deck',...outdoorKinds,'pool',...roundStructures,'parking','beds','tree',...Object.keys(siteKinds)];
-  popup(button,[
-    ['Leaf','Рослини<span class="end submenu">'+icon('ChevronDown')+'</span>',()=>plantMenu(button)],null,
-    ['Route','Намалювати доріжку',()=>setTool('walk')],
-    ['Circle','Коло',()=>setTool('circle')],
-    ['MoveRight','Пряма лінія',()=>setTool('line')],
-    ['Curve','Плавна лінія',()=>setTool('line','smooth')],
-    ...kinds.map(k=>[settings[k][1],k==='walk'?'Доріжка за шаблоном':settings[k][0],()=>setTool(polylineKind(k)?k:'put:'+k)])
-  ]);
+  const html=`<div class="panelHead">
+    <button id="catalogBack" aria-label="До категорій" hidden>${icon('ArrowLeft')}</button>
+    <h2 id="catalogTitle">Бібліотека елементів</h2>
+    <button id="catalogClose" aria-label="Закрити бібліотеку">${icon('X')}</button>
+  </div>
+  <label class="search">${icon('Search')}<input type="search" id="catalogSearch" placeholder="Пошук у бібліотеці" aria-label="Пошук у бібліотеці" autocomplete="off"></label>
+  <div id="catalogItems"></div>`;
+  if(!openPopup(button,html,true))return;
+  const search=$('catalogSearch'),results=$('catalogItems'),back=$('catalogBack');
+  let active=null;
+  function show(){
+    const query=search.value.trim().toLowerCase();
+    const root=active===null&&!query;
+    back.hidden=root;
+    $('catalogTitle').textContent=query?'Результати пошуку':root?'Бібліотека елементів':catalog[active].title;
+    results.innerHTML=catalog.map(({title,symbol,items},i)=>{
+      if(root)return `<button class="catalogGroup" data-group="${i}">${badge(symbol)}<span>${title}</span><small>${items.length}</small>${icon('ChevronDown')}</button>`;
+      if(!query&&active!==i)return '';
+      const matches=items.map((item,j)=>{
+        const terms=[title,item.title,settings[item.kind][0]];
+        return !query||terms.some(term=>term.toLowerCase().includes(query))?catalogItem(item,i,j):'';
+      }).join('');
+      return matches&&query?'<h3>'+title+'</h3>'+matches:matches;
+    }).join('')||'<p class="empty">Нічого не знайдено</p>';
+    results.scrollTop=0;
+  }
+  search.oninput=show;
+  search.onkeydown=e=>{
+    if(e.key==='Enter'&&search.value.trim()){
+      e.preventDefault();results.querySelector('.catalogItem')?.click();
+    }
+  };
+  menu.onclick=e=>{
+    const target=e.target.closest('button');
+    if(!target)return;
+    if(target.id==='catalogClose'){menu.hidden=true;button.focus();return}
+    const {group,item}=target.dataset;
+    if(item!=null){
+      const choice=catalog[group].items[item];
+      setTool(choice.tool,choice.mode);
+      return;
+    }
+    active=target===back?null:Number(group);
+    search.value='';show();
+    if(!touchScreen)(active===null?search:back).focus({preventScroll:true});
+  };
+  show();
+  if(!touchScreen)search.focus({preventScroll:true});
 }
 $('tools').onclick=e=>{
   const button=e.target.closest('button');
@@ -1516,7 +1637,9 @@ $('help').onclick=()=>showForm('Як працювати з планом',`
   <p>Для імпортованих планів із відступами кнопки внизу наближають окремі зони. У меню сітки вмикаються відступи й висотні позначки з PDF. Це вихідні виміри, які не змінюються при переміщенні об’єктів.</p>
   <p><b>Сітка.</b> Клітинка дорівнює 10 × 10 см. Темніші лінії йдуть через 1 м. Коліщатко змінює масштаб навколо курсора, а жест двома пальцями — між дотиками. Кнопки «+» і «−» зберігають центр видимої області. Клавіша 0 вміщує весь план. Для переміщення затисніть пробіл або виберіть руку.</p>
   <p><b>Перегляд.</b> Наведіть курсор на об’єкт або торкніться його для деталей. Лінійка вимірює відстань між двома точками.</p>
-  <p><b>Редагування.</b> Виберіть інструмент і позначте точки. Замкніть область натисканням на першу вершину або Enter. Рухайте об’єкти чи їхні маркери. Кнопка «+» додає готові об’єкти.</p>
+  <p><b>Редагування.</b> Виберіть інструмент і позначте точки. Замкніть область натисканням на першу вершину або Enter. Рухайте об’єкти чи їхні маркери.</p>
+  <p><b>Бібліотека.</b> Натисніть «+» і виберіть категорію або введіть частину назви. Пошук охоплює всю бібліотеку.</p>
+  <p><b>Фото.</b> Виберіть об’єкт у режимі редагування, вставте адресу в поле «Посилання на фото» й натисніть Enter. Кнопка «Відкрити фото» відкриває посилання в новій вкладці. Щоб прибрати посилання, натисніть хрестик поруч із кнопкою.</p>
   <p><b>Колір.</b> Виберіть об’єкт у режимі редагування. Натисніть на відтінок або відкрийте «Власний колір». «Скинути» відновлює початкове забарвлення.</p>
   <p><b>Рослини.</b> Через «+» → «Рослини» додайте рослину з бібліотеки або виберіть наявну на плані чи в списку.</p>
   <p><b>Доріжка (W).</b> Ведіть мишею із затиснутою кнопкою або пальцем. Відпустіть, щоб зберегти доріжку. Для точного контуру ставте точки й завершіть галочкою, подвійним натисканням або Enter. У властивостях можна змінити ширину, згладити вигини чи продовжити доріжку з потрібного кінця.</p>
@@ -1524,8 +1647,8 @@ $('help').onclick=()=>showForm('Як працювати з планом',`
   <p><b>Коло (C).</b> Потягніть від центра до краю або позначте їх по черзі. Для точного розміру натисніть у центрі, введіть діаметр у метрах і натисніть галочку або Enter. Змінюйте діаметр у властивостях або перетягуйте маркери на колі.</p>
   <p><b>Лінія (L).</b> Для прямої позначте два кінці. Для ламаної чи плавної лінії ставте точки й завершіть галочкою або Enter. Плавну лінію можна провести від руки. Щоб зігнути готовий відрізок, увімкніть «Згладити вигини» й потягніть точку посередині.</p>
   <p><b>Видалення точки.</b> Під час побудови або на вибраному об’єкті натисніть проміжний маркер, а потім «Видалити точку», Delete або Backspace. Якщо під час побудови жодну точку не вибрано, Backspace прибере останню. Ctrl або ⌘ + Z повертає точку.</p>
-  <p><b>Дорога.</b> Натисніть «+» і виберіть «Дорога». Позначте дві або більше точок осі й натисніть Enter або галочку. Початкова ширина — 6 м. У властивостях можна змінити її та вимкнути осьову розмітку.</p>
-  <p><b>Червона лінія.</b> Натисніть «+», виберіть «Червона лінія» і позначте послідовно точки. Завершіть подвійним натисканням, галочкою або Enter. Усі відрізки утворюють один об’єкт.</p>
+  <p><b>Дорога.</b> Виберіть «+» → «Дороги й покриття» → «Дорога». Позначте дві або більше точок осі й натисніть Enter або галочку. Початкова ширина — 6 м. У властивостях можна змінити її та вимкнути осьову розмітку.</p>
+  <p><b>Червона лінія.</b> Виберіть «+» → «Креслення та межі» → «Червона лінія» й позначте точки по черзі. Завершіть подвійним натисканням, галочкою або Enter. Усі відрізки утворюють один об’єкт.</p>
   <p>Під час редагування довжини сторін показано в метрах. Виберіть об’єкт для детальних вимірів. Розміри оновлюються під час зміни форми. Їх можна приховати в меню сітки.</p>
   <p>У режимі редагування виберіть об’єкт і натисніть стрілку для переміщення на 10 см. Shift зі стрілкою переміщує на 1 м.</p>
   <p>Esc — скасувати побудову. Delete — видалити. Ctrl або ⌘ + Z — скасувати зміну.</p>
@@ -1581,6 +1704,14 @@ $('export').onclick=()=>popup($('export'),[
 ]);
 document.addEventListener('keydown',e=>{
   if(dialog.open)return;
+  if(e.target.id==='photoUrl'&&(e.key==='Enter'||e.key==='Escape')){
+    e.preventDefault();
+    if(e.key==='Escape'){
+      e.target.value=byId(selected).photoUrl||'';
+      syncPhoto(e.target.value);
+    }
+    e.target.blur();return;
+  }
   if(e.key==='Escape'){
     if(e.target.matches('#details input[type=number]')){
       e.preventDefault();
@@ -1643,7 +1774,11 @@ function releaseSpace(){space=false;plan.classList.toggle('panning',tool==='hand
 window.addEventListener('keyup',e=>{if(e.code==='Space')releaseSpace()});
 window.addEventListener('blur',()=>{pointers.clear();stopDrag(true);releaseSpace()});
 narrow.onchange=()=>hidePanel(mobile());
-new ResizeObserver(()=>{layout();menu.hidden=true}).observe(stage);
+new ResizeObserver(()=>{
+  layout();
+  if(!menu.hidden&&menu.classList.contains('catalog')&&popup.anchor?.isConnected)positionPopup(popup.anchor);
+  else menu.hidden=true;
+}).observe(stage);
 $('zones').onclick=e=>{if(e.target.dataset.zone)focusSite(e.target.dataset.zone)};
 $('wind').onclick=windRose;
 materialDefs();setMode(false);hidePanel(mobile());render();
