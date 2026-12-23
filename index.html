@@ -14,9 +14,17 @@
       <div class="divider"></div>
       <button id="project" aria-haspopup="dialog" title="Мої проєкти"><span id="projectName">Моя ділянка</span><i data-icon="ChevronDown"></i></button>
     </div>
-    <div class="modes">
-      <button id="view" aria-pressed="true"><i data-icon="Eye"></i>Перегляд</button>
-      <button id="edit" aria-pressed="false"><i data-icon="Pencil"></i>Редагування</button>
+    <div class="modeBar">
+      <div class="modes" role="group" aria-label="Режим роботи">
+        <button id="view" aria-pressed="true"><i data-icon="Eye"></i>Перегляд</button>
+        <button id="edit" aria-pressed="false"><i data-icon="Pencil"></i>Редагування</button>
+      </div>
+      <div id="projection" role="group" aria-label="Вигляд ділянки">
+        <button id="showPlan" aria-pressed="true">План</button>
+        <button id="show3d" aria-pressed="false" title="Експериментальний 3D-перегляд">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7Zm0 20V12l9-5m-9 5L3 7"/></svg>3D
+        </button>
+      </div>
     </div>
     <div class="actions">
       <button id="status" aria-label="Зберегти проєкт" aria-live="polite"></button>
@@ -76,6 +84,12 @@
       </div>
       <div id="details" hidden></div>
     </aside>
+    <section id="scene3d" data-src="viewer3d/dist/viewer.js" aria-label="3D-перегляд ділянки" hidden></section>
+    <div id="sceneNotice" class="floating" role="status" hidden>
+      <span></span>
+      <button id="retry3d" hidden>Спробувати ще раз</button>
+      <button id="dismiss3d" aria-label="Закрити"><i data-icon="X"></i></button>
+    </div>
   </main>
   <div id="menu" class="floating" hidden></div>
   <dialog><form id="form"></form></dialog>

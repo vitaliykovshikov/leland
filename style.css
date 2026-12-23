@@ -18,7 +18,27 @@ header{height:72px;flex:none;padding:0 22px 0 25px;border-bottom:1px solid #d9df
 #projectName,.rowName,.cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #projectName{max-width:calc(50vw - 380px)}
 #project .icon,#export .icon:last-child{width:15px;color:#57605b}
-.modes{border-radius:12px;padding:4px;background:#f0f3f1;position:absolute;left:50%;transform:translateX(-50%);gap:2px}
+.modeBar,.modes,#projection{display:flex;align-items:center;gap:2px}
+.modeBar{flex:none;gap:12px}
+.workspace,.actions{flex:1;min-width:0}
+.workspace{padding-right:10px}
+.actions{justify-content:flex-end}
+.brand,.workspace .divider,.actions button{flex-shrink:0}
+#project{flex:0 1 auto;min-width:0;overflow:hidden}
+#projectName{min-width:0}
+@media(min-width:621px){
+  header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(max-content,1fr);column-gap:10px}
+}
+.modes,#projection{border-radius:12px;padding:4px;background:#f0f3f1}
+#projection button{padding:0 12px;gap:6px;color:#49594f;font-weight:600}
+#projection button[aria-pressed=true]{background:white;color:var(--green);box-shadow:0 1px 4px #173f3326}
+#show3d[aria-busy=true] svg{opacity:.45}
+#scene3d{position:absolute;inset:0;z-index:3;visibility:hidden}
+main.in3d #scene3d{visibility:visible}
+main.in3d #stage,main.in3d aside{visibility:hidden}
+#sceneNotice{left:50%;top:16px;transform:translateX(-50%);width:max-content;max-width:95%;z-index:4;padding:6px 8px 6px 16px;gap:10px;flex-wrap:wrap}
+#sceneNotice span{flex:1;min-width:min(160px,100%)}
+#sceneNotice #retry3d{padding:0 10px;color:var(--green);background:var(--pale)}
 .modes button{padding:0 18px;color:#56605a;font-weight:550}
 .modes button:hover{background:#e5eae6}
 .modes button[aria-pressed=true],.primary,.primary:hover{background:var(--green);color:white;box-shadow:0 1px 3px #173f3320}
@@ -35,7 +55,10 @@ main,#stage,#list{flex:1;display:flex;min-height:0;min-width:0;position:relative
 #plan{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #plan [data-id]{cursor:pointer}
 #plan.edit [data-id]{cursor:move}
-#plan [data-index]{cursor:grab}
+#plan [data-index],#plan [data-rotate]{cursor:grab}
+.turnControls{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:end;margin:12px 0}
+.turnControls .field{margin:0;min-width:0}
+.turnControls .outlined{padding:0 9px;font-size:13px;color:var(--green)}
 #plan.drawing,#plan.drawing *{cursor:crosshair}
 #plan.panning,#plan.panning *{cursor:grab}
 #plan.dragging,#plan.dragging *{cursor:grabbing}
@@ -102,8 +125,9 @@ h2{font-weight:650;font-size:19px;letter-spacing:-.45px}
 .withPhoto{display:flex;position:relative;flex:none}
 .withPhoto>span:last-child{position:absolute;right:-4px;bottom:-3px;padding:2px;background:var(--green);color:white;border:2px solid white;border-radius:6px}
 .withPhoto>span:last-child .icon{width:12px;height:12px}
-#photoUrl[aria-invalid=true]{border-color:#bb4b3b}
-#photoError{margin:6px 0;color:#ab392c;font-size:12px;line-height:1.4}
+#heightHint{margin:5px 0 12px;color:#65736a;font-size:12px;line-height:1.45}
+#details [name=heightM][aria-invalid=true],#photoUrl[aria-invalid=true]{border-color:#bb4b3b}
+#heightError,#photoError{margin:6px 0;color:#ab392c;font-size:12px;line-height:1.4}
 #photoActions{display:flex;align-items:center;gap:6px;margin:9px 0 15px}
 #openPhoto{display:flex;align-items:center;gap:10px;padding:10px 12px;flex:1;min-width:0;font-size:14px;font-weight:550;text-decoration:none;background:var(--pale);color:var(--green);border-radius:9px}
 #openPhoto:hover{background:#daeddf}
@@ -173,7 +197,12 @@ dialog p{line-height:1.5;margin:12px 0;color:#4e5c52}
 @media(max-width:620px){
   header{height:101px;padding:0 12px 47px}
   #projectName{max-width:48vw}
-  .modes{bottom:8px;padding:3px;width:calc(100% - 24px)}
+  .modeBar{position:absolute;bottom:8px;left:12px;width:calc(100% - 24px);gap:6px}
+  .workspace{flex:1}
+  .actions{flex:none}
+  .modes{padding:3px;flex:1}
+  #projection{padding:3px}
+  #projection button{padding:0 10px;height:32px;font-size:13px}
   .modes button{height:32px;flex:1}
   #status{display:flex;margin:0 4px}#export{border:none}
   :root{--inset:10px}
@@ -185,6 +214,23 @@ dialog p{line-height:1.5;margin:12px 0;color:#4e5c52}
   #openPanel{height:42px;width:42px}
   #scale{font-size:12px}
   #instruction{max-width:95%}
+}
+@media(min-width:961px) and (max-width:1080px){
+  .brand span{display:none}
+}
+@media(min-width:621px) and (max-width:910px){
+  #status,#export .icon:last-child,#export span{display:none}
+  #export{padding:0 9px}
+  .modeBar{gap:6px}
+  .modes button,#projection button{font-size:13px;padding:0 8px;gap:5px}
+}
+@media(min-width:621px) and (max-width:735px){
+  .modeBar .icon{display:none}
+  header{grid-template-columns:minmax(0,1fr) auto max-content}
+}
+@media(max-width:405px){
+  .modeBar .icon{display:none}
+  .modes button,#projection button{padding:0 6px;font-size:12px}
 }
 @media(max-height:710px) and (min-width:621px){
   #tools{max-height:calc(100% - 100px);overflow:auto}

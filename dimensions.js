@@ -24,6 +24,7 @@ function sizeDescription(o){
 function objectMetrics(o){
   let html='';
   if(amount(o))html+=metric(o.kind==='road'?'Довжина по осі':o.kind==='line'||o.kind==='redline'?'Довжина':o.kind==='vine'?'Кількість':roundObject(o)?'Діаметр':'Площа',amount(o));
+  if(!edit&&supportsHeight(o)&&o.heightM!==undefined)html+=metric('Висота',o.heightM.toLocaleString('uk-UA',{maximumSignificantDigits:15})+' м');
   if(o.kind==='vine')html+=metric('Довжина',metres(distance(...o.points)))+metric('Крок',metres(distance(...o.points)/(o.count-1)));
   if(o.kind==='road')html+=metric('Ширина дороги',metres(o.weight));
   if(o.kind==='circle')html+=metric('Площа',num(area(o))+' м²');
@@ -45,9 +46,9 @@ function syncMetrics(o){
   metrics.innerHTML=objectMetrics(o);
   const b=fieldBounds(o);
   for(const field of $('details').querySelectorAll('input[type=number]')){
-    if(field===document.activeElement)continue;
+    if(field===document.activeElement||field.name==='heightM')continue;
     const key=field.name;
-    const value=/^[xy]\d+$/.test(key)?o.points[+key.slice(1)][key[0]==='x'?0:1]:b[key]??o[key];
+    const value=key==='rotation'?(o.rotation||0):/^[xy]\d+$/.test(key)?o.points[+key.slice(1)][key[0]==='x'?0:1]:b[key]??o[key];
     if(Number.isFinite(value))field.value=Number(value.toFixed(4));
   }
 }
@@ -135,7 +136,7 @@ function dimensionOverlay(active,construction){
 
   const focus=construction||active||byId(hover);
   if(focus&&!focus.hidden){
-    const p=focus.points||corners(focus);
+    const p=planCorners(focus);
     if(drawnWalk(focus)||smoothLine(focus)){
       const [x,y]=screen(anchor(focus));
       caption(x,y+25,0,sizeDescription(focus),true,true);
@@ -153,7 +154,7 @@ function dimensionOverlay(active,construction){
       edge(p[0],p[1],1,true,roundObject(focus)?'Ø ':'');
       if(!roundObject(focus))edge(p[3],p[0],1,true);
       if(focus.kind==='walk'){
-        const [x,y]=screen([focus.x+focus.w/2,focus.y+focus.h]);
+        const [x,y]=screen(midpoint(p[2],p[3]));
         caption(x,y+21,0,sizeDescription(focus),true,true);
       }
     }

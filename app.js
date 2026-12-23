@@ -68,6 +68,9 @@ function photoLink(value){
     return url.hostname&&!url.username&&!url.password?url:null;
   }catch{return null}
 }
+const supportsHeight=o=>['house','tree','shrub'].includes(o.kind);
+const validHeight=n=>Number.isFinite(n)&&n>0;
+
 function validate(data){
   const validNum=n=>Number.isFinite(n)&&Math.abs(n)<=10000;
   const size=n=>validNum(n)&&n>=.1&&n<=1000;
@@ -81,6 +84,8 @@ function validate(data){
   if(data.dimensions&&(!Array.isArray(data.dimensions)||!data.dimensions.every(p=>Array.isArray(p)&&p.length===2&&p.every(point))))throw Error();
   if(data.heights&&(!Array.isArray(data.heights)||!data.heights.every(p=>Array.isArray(p)&&p.length===3&&p.every(validNum))))throw Error();
   for(const o of data.objects){
+    if(o.heightM!==undefined&&(!supportsHeight(o)||!validHeight(o.heightM)))throw Error();
+    if(o.rotation!=null&&(!Number.isFinite(o.rotation)||o.rotation<0||o.rotation>=360))throw Error();
     if(o.photoUrl!=null&&!photoLink(o.photoUrl))delete o.photoUrl;
     if(o.kind==='vine'&&(!Number.isInteger(o.count)||o.count<2||o.count>500))throw Error();
     if(o.species!=null&&(typeof o.species!=='string'||!Object.hasOwn(garden.species,o.species)||garden.species[o.species].kind!==o.kind))throw Error();
@@ -174,6 +179,39 @@ const box=o=>{
   const x=Math.min(...xs),y=Math.min(...ys);
   return {x,y,w:precise(Math.max(...xs)-x),h:precise(Math.max(...ys)-y)};
 };
+// Point lists stay in world coordinates so vertex editing, paths and exports
+// continue to work. Their mean is invariant under rotation, unlike a box centre.
+function pivot(o){
+  if(!o.points)return [o.x+o.w/2,o.y+o.h/2];
+  const sum=o.points.reduce(([x,y],[a,b])=>[x+a,y+b],[0,0]);
+  return sum.map(n=>n/o.points.length);
+}
+function turnPoint([x,y],[a,b],degrees){
+  const r=degrees*Math.PI/180,c=Math.cos(r),t=Math.sin(r);
+  return [a+(x-a)*c-(y-b)*t,b+(x-a)*t+(y-b)*c];
+}
+function setRotation(o,angle){
+  const next=Number((((angle%360)+360)%360).toFixed(4))%360;
+  const delta=next-(o.rotation||0);
+  if(!delta)return true;
+  const center=pivot(o);
+  const turn=p=>turnPoint(p,center,delta).map(v=>Number(v.toFixed(10)));
+  if(o.points){
+    const points=o.points.map(turn);
+    if(!points.every(p=>p.every(n=>Math.abs(n)<=10000)))return false;
+    o.points=points;
+  }
+  if(o.label)o.label=turn(o.label);
+  if(next)o.rotation=next;else delete o.rotation;
+  return true;
+}
+function rotatedArt(o,art){
+  return o.rotation&&!o.points?`<g transform="rotate(${o.rotation} ${pivot(o).join(' ')})">${art}</g>`:art;
+}
+function planCorners(o){
+  if(o.points)return o.points;
+  return o.rotation?corners(o).map(p=>turnPoint(p,pivot(o),o.rotation)):corners(o);
+}
 const circleCenter=o=>[precise(o.x+o.w/2),precise(o.y+o.w/2)];
 function circleBounds([cx,cy],diameter){
   return {x:precise(cx-diameter/2),y:precise(cy-diameter/2),w:diameter,h:diameter};
@@ -184,7 +222,7 @@ function fieldBounds(o){
   return {x,y,w:o.w,h:o.h};
 }
 function resizeHandles(o){
-  if(o.kind!=='circle')return o.points||corners(o);
+  if(o.kind!=='circle')return planCorners(o);
   const [x,y]=circleCenter(o),r=o.w/2;
   return [[x+r,y],[x,y+r],[x-r,y],[x,y-r]];
 }
@@ -279,7 +317,7 @@ function artwork(o,data=project){
   if(plantKinds.has(o.kind)&&!['beds','flower','raised','orchard'].includes(o.kind))art=tintArtwork(art,o.color);
   else if(Object.hasOwn(materialTone,o.kind))art=tintArtwork(art,o.color,materialTone[o.kind]);
   else if(o.paved&&o.originalColor)art=tintArtwork(art,o.color,materialTone.path);
-  return o.kind==='tree'?treeShadow(o,data)+art:art;
+  return (o.kind==='tree'?treeShadow(o,data):'')+rotatedArt(o,art);
 }
 function baseArtwork(o){
   const {kind,x,y,w,h,color}=o;
@@ -517,6 +555,7 @@ function record(before){
   redo=[];save();historyButtons();
 }
 function change(fn){
+  if(sceneSession)showPlan();
   const before=copy(project);
   fn();record(before);render();
 }
@@ -574,13 +613,109 @@ function render(){
   if(!byId(selected))selected=null;
   clearHover();drawItems();drawEdge();list();details();layout();historyButtons();
 }
+// A projection is a transient view. Never put the camera or the renderer in
+// the project, the SVG, or its history. Keep the 2D layout intact underneath.
+const sceneHost=$('scene3d'), sceneNotice=$('sceneNotice');
+// Omit data-src for a 2D-only build. Stored plans use the same format.
+const viewerSrc=sceneHost.dataset.src?.trim();
+const sidebar=document.querySelector('aside');
+// Only this tab's live session remembers 3D views, separate from plan JSON.
+const cameraViews=new Map();
+let viewerScript=null, sceneSession=null;
+function loadViewer(){
+  if(window.LeDacha3D?.mount)return Promise.resolve(window.LeDacha3D);
+  if(!viewerScript){
+    viewerScript=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src=new URL(viewerSrc,document.baseURI).href;
+      script.onload=()=>{
+        if(window.LeDacha3D?.mount)resolve(window.LeDacha3D);
+        else script.onerror();
+      };
+      script.onerror=()=>{
+        script.remove();
+        viewerScript=null;
+        reject(new Error('Не вдалося завантажити 3D-переглядач.'));
+      };
+      document.head.append(script);
+    });
+  }
+  return viewerScript;
+}
+function showPlan(){
+  const previous=sceneSession;
+  sceneSession=null;
+  if(previous?.dispose){
+    const view=previous.dispose();
+    if(view)cameraViews.set(previous.projectId,view);
+  }
+  sceneNotice.hidden=true;
+  sceneHost.parentElement.classList.remove('in3d');
+  sceneHost.hidden=true;
+  stage.inert=sidebar.inert=false;
+  $('showPlan').setAttribute('aria-pressed','true');
+  $('show3d').setAttribute('aria-pressed','false');
+  $('show3d').removeAttribute('aria-busy');
+  if(previous?.projectId===activeId&&Object.hasOwn(previous,'choice')){
+    select(previous.choice,false);
+  }
+}
+function sceneMessage(message,retry=false){
+  sceneNotice.querySelector('span').textContent=message;
+  $('retry3d').hidden=!retry;
+  sceneNotice.hidden=false;
+}
+async function show3d(){
+  if(!viewerSrc||edit||sceneSession||drag||pointers.size)return;
+  const session={projectId:activeId};
+  sceneSession=session;
+  clearHover();
+  releaseSpace();
+  menu.hidden=true;
+  $('show3d').setAttribute('aria-busy','true');
+  sceneMessage('Завантаження 3D…');
+  function fail(message){
+    if(sceneSession!==session)return;
+    showPlan();
+    sceneMessage(message,true);
+  }
+  try{
+    const viewer=await loadViewer();
+    // A different project, a cancelled request or an edit may have superseded us.
+    if(sceneSession!==session)return;
+    sceneHost.hidden=false;
+    session.dispose=viewer.mount(sceneHost,project,fail,cameraViews.get(session.projectId),{
+      selected,photoLink,
+      type:o=>garden.species[o.species]?.name||settings[o.kind][0],
+      onSelect:id=>{session.choice=id},
+      onEdit:id=>{
+        if(sceneSession!==session||!byId(id))return;
+        setMode(true);
+      }
+    });
+    stage.inert=sidebar.inert=true;
+    sceneHost.parentElement.classList.add('in3d');
+    sceneNotice.hidden=true;
+    $('show3d').removeAttribute('aria-busy');
+    $('showPlan').setAttribute('aria-pressed','false');
+    $('show3d').setAttribute('aria-pressed','true');
+  }catch(error){
+    fail(error.message||'Не вдалося відкрити 3D.');
+  }
+}
+$('showPlan').onclick=$('dismiss3d').onclick=showPlan;
+$('show3d').onclick=$('retry3d').onclick=show3d;
 function setMode(next){
+  const chosen=sceneSession?.choice;
+  showPlan();
   edit=next;
+  $('projection').hidden=edit||!viewerSrc;
   $('view').setAttribute('aria-pressed',!edit);
   $('edit').setAttribute('aria-pressed',edit);
   $('history').hidden=!edit;
   setTool('select');details();list();
-  if(mobile()&&editingShape(byId(selected)))hidePanel(true);
+  if(edit&&chosen&&selected===chosen)select(chosen);
+  else if(mobile()&&editingShape(byId(selected)))hidePanel(true);
   else layout();
 }
 function setTool(name,mode='straight'){
@@ -695,7 +830,30 @@ function removePoint(){
   change(()=>{o.points=points;delete o.label});
 }
 $('removePoint').onclick=removePoint;
+function rotationHandle(o){
+  const [x,y]=pivot(o),angle=o.rotation||0,r=angle*Math.PI/180;
+  let height=o.h/2;
+  if(o.points){
+    height=0;
+    for(const [u,v] of o.points)height=Math.max(height,(u-x)*Math.sin(r)-(v-y)*Math.cos(r));
+  }
+  const top=-height*s,offset=top-(touchScreen?64:55),size=touchScreen?16:13;
+  const label=drag?.rotating&&drag.moved?
+    `<g pointer-events="none" transform="translate(0 -33)">${rect(-32,-11,64,22,'#165e46',6)}<text fill="white" font-size="12" text-anchor="middle" y="4">${num(angle)}°</text></g>`:'';
+  return `<g transform="translate(${x} ${y}) rotate(${angle}) scale(${1/s})">
+    <path d="M0 ${top} V${offset}" stroke="#136947" stroke-width="1.5" stroke-dasharray="4 3" pointer-events="none"/>
+    <g data-rotate transform="translate(0 ${offset}) rotate(${-angle})">
+      <title>Повернути об’єкт · Shift для кроку 15°</title>
+      <circle r="${touchScreen?23:16}" fill="transparent"/>
+      <circle r="${size}" fill="#146948" stroke="white" stroke-width="2"/>
+      <path d="M6 -1a6 6 0 1 0-1 4M6 -6v5H1" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      ${label}
+    </g></g>`;
+}
 function highlight(o,active){
+  return rotatedArt(o,highlightArt(o,active));
+}
+function highlightArt(o,active){
   const stroke=`stroke="${active?'#116a47':'#21815c'}" stroke-width="${2.3/s}" stroke-linejoin="round" fill-opacity=".16" pointer-events="none"`;
   if(roundObject(o))return `<ellipse cx="${o.x+o.w/2}" cy="${o.y+o.h/2}" rx="${o.w/2}" ry="${o.h/2}" fill="#40b86c" ${stroke}/>`;
   if(o.kind==='walk'){
@@ -715,7 +873,7 @@ function drawOverlay(){
   if(o&&!o.hidden){
     html+=highlight(o,true);
     if(edit&&tool==='select'){
-      handles=resizeHandles(o).map((p,i)=>handle(p,i,drawnWalk(o)&&i===0)).join('');
+      handles=resizeHandles(o).map((p,i)=>handle(p,i,drawnWalk(o)&&i===0)).join('')+rotationHandle(o);
     }
   }
   if(tool==='walk'||tool==='line'){
@@ -853,6 +1011,17 @@ function details(){
     html+=`<p class="note">${esc(o.note)}</p>${photoControls()}<button class="outlined" data-action="edit">${icon('Pencil')}Редагувати</button>`;
   }else{
     const b=fieldBounds(o);
+    if(supportsHeight(o)){
+      html+=field('Висота, м','heightM',o.heightM??'','number',
+        'min="0" step="any" inputmode="decimal" placeholder="Умовна" aria-describedby="heightHint heightError"')+
+        '<p id="heightError" role="alert" hidden>Висота має бути більшою за нуль.</p>'+
+        `<p id="heightHint">Від землі до найвищої точки${o.kind==='house'?', включно з димарем':''}. Очистьте поле, щоб повернути умовну висоту.</p>`;
+    }
+    html+=`<div class="turnControls">
+      ${field('Кут повороту, °','rotation',o.rotation||0,'number','required step="any"')}
+      <button class="outlined" data-turn="-90" title="Повернути ліворуч на 90°" aria-label="Повернути ліворуч на 90°">−90°</button>
+      <button class="outlined" data-turn="90" title="Повернути праворуч на 90°" aria-label="Повернути праворуч на 90°">+90°</button>
+    </div>`;
     html+=field(o.kind==='text'?'Текст':'Назва','name',o.name,'text','maxlength="120" required')+
       `<label class="field">Опис<textarea name="note" maxlength="2000" placeholder="Додаткова інформація">${esc(o.note)}</textarea></label>`+
       field('Посилання на фото','photoUrl',o.photoUrl||'','url','id="photoUrl" placeholder="https://…" autocomplete="off" spellcheck="false" aria-describedby="photoError"')+
@@ -902,6 +1071,14 @@ function sizeText(o){
 }
 // Preview a numeric change without committing partial keyboard input to history.
 function applyField(o,key,value){
+  if(key==='heightM'){
+    if(!supportsHeight(o))return false;
+    if(value===undefined)delete o.heightM;
+    else if(validHeight(value))o.heightM=value;
+    else return false;
+    return true;
+  }
+  if(key==='rotation')return setRotation(o,value);
   if(o.kind==='line'&&key==='smooth'&&value&&o.points.length===2)o.points.splice(1,0,midpoint(...o.points));
   if(key==='color'){setObjectColor(o,value);return true}
   if(key==='species'){
@@ -950,6 +1127,14 @@ $('details').oninput=e=>{
   const input=e.target,o=byId(selected);
   if(input.name==='photoUrl')return syncPhoto(input.value);
   if(input.type!=='number'||!o)return;
+  if(input.name==='heightM'){
+    // An incomplete number can also have an empty value. Never treat it as a reset.
+    const invalid=input.validity.badInput||input.value!==''&&!validHeight(input.valueAsNumber);
+    $('heightError').hidden=!invalid;
+    input.setCustomValidity(invalid?$('heightError').textContent:'');
+    input.setAttribute('aria-invalid',String(invalid));
+    return;
+  }
   if(!input.validity.valid){resetPreview();return}
   const next=copy(o);
   if(!applyField(next,input.name,input.valueAsNumber)){resetPreview();return}
@@ -964,13 +1149,22 @@ $('details').onchange=e=>{
   const input=e.target,key=input.name,o=byId(selected);
   if(!o||!key)return;
   if(key==='photoUrl')return savePhoto(o,input.value);
-  const value=input.type==='number'?input.valueAsNumber:input.type==='checkbox'?input.checked:input.value;
+  const value=key==='heightM'&&input.value===''?undefined:
+    input.type==='number'?input.valueAsNumber:input.type==='checkbox'?input.checked:input.value;
   const valid=input.validity.valid&&(key!=='name'||input.value.trim());
+  if(!valid&&key==='heightM'){
+    input.value=o.heightM??'';
+    input.setCustomValidity('');
+    input.removeAttribute('aria-invalid');
+    $('heightError').hidden=false;
+    return;
+  }
   if(!valid){resetPreview();details();toast('Перевірте значення поля');return}
   numericPreview=null;
   const before=copy(project);
   if(!applyField(o,key,value)){project=before;details();toast(openLine(o)?'Сусідні точки лінії мають бути різними':'Перевірте розміри контуру');return}
   record(before);redrawObject(o);list();
+  if(key==='rotation')input.value=o.rotation||0;
   if(input.type==='number')input.dataset.initial=input.value;
   if(key==='paved'||key==='species'||key==='color'||key==='smooth'&&o.kind==='line')details();
 };
@@ -986,6 +1180,12 @@ function duplicate(){
   change(()=>{project.objects.push(o);selected=o.id});
 }
 $('details').onclick=e=>{
+  const turn=e.target.closest('[data-turn]');
+  if(turn&&edit){
+    const o=byId(selected);
+    if(o)change(()=>{if(!setRotation(o,(o.rotation||0)+Number(turn.dataset.turn)))toast('Об’єкт за межами допустимих координат')});
+    return;
+  }
   const swatch=e.target.closest('[data-tint]');
   if(swatch&&edit){
     const o=byId(selected),color=swatch.dataset.tint;
@@ -1007,7 +1207,7 @@ $('details').onclick=e=>{
     case 'extend-start':case 'extend-end':
       extendWalk(byId(selected),e.target.closest('button').dataset.action==='extend-start');break;
     case 'focus':{
-      const o=byId(selected),b=box(o),pad=Math.max(1.5,Math.max(b.w,b.h)*.15)+(['road','walk'].includes(o.kind)?o.weight/2:0);
+      const o=byId(selected),b=box({points:planCorners(o)}),pad=Math.max(1.5,Math.max(b.w,b.h)*.15)+(['road','walk'].includes(o.kind)?o.weight/2:0);
       if(mobile())hidePanel(true);
       focusBox(b.x-pad,b.y-pad,b.w+pad*2,b.h+pad*2);
       break;
@@ -1197,7 +1397,23 @@ function screenPos(e){
 function pos(e){
   return planPoint(screenPos(e)).map(snap);
 }
-function updateObject(o,original,p,screen){
+function updateObject(o,original,p,screen,shift){
+  if(drag.rotating){
+    const [x,y]=pivot(original);
+    const bearing=pos=>{
+      const [u,v]=planPoint(pos);
+      return Math.atan2(v-y,u-x)*180/Math.PI;
+    };
+    const step=shift?15:1;
+    const angle=(original.rotation||0)+bearing(screen)-bearing(drag.screen);
+    const next=copy(original);
+    if(setRotation(next,Math.round(angle/step)*step)){
+      delete o.rotation;
+      Object.assign(o,next);
+      redrawObject(o);
+    }
+    return;
+  }
   Object.assign(o,copy(original));
   if(drag.index==null){
     move(o,p[0]-drag.start[0],p[1]-drag.start[1]);
@@ -1214,11 +1430,20 @@ function updateObject(o,original,p,screen){
     const [x,y]=corners(original)[(drag.index+2)%4];
     const [a,b]=corners(original)[drag.index];
     // Keep the opposite corner and any imported sub-grid offset fixed.
-    const px=precise(a+p[0]-drag.start[0]),py=precise(b+p[1]-drag.start[1]);
+    const delta=original.rotation
+      ?turnPoint([(screen[0]-drag.screen[0])/s,(screen[1]-drag.screen[1])/s],[0,0],-original.rotation).map(snap)
+      :[p[0]-drag.start[0],p[1]-drag.start[1]];
+    const px=precise(a+delta[0]),py=precise(b+delta[1]);
     o.w=Math.max(.1,precise(Math.abs(x-px)));o.h=Math.max(.1,precise(Math.abs(y-py)));
     if(roundObject(o))o.h=o.w;
     if(o.kind==='text')sizeText(o);
     o.x=px<x?precise(x-o.w):x;o.y=py<y?precise(y-o.h):y;
+    if(original.rotation){
+      const fixed=turnPoint([x,y],pivot(original),original.rotation);
+      const shifted=turnPoint([x,y],pivot(o),original.rotation);
+      o.x=precise(o.x+fixed[0]-shifted[0]);
+      o.y=precise(o.y+fixed[1]-shifted[1]);
+    }
   }
   redrawObject(o);
 }
@@ -1292,11 +1517,12 @@ plan.onpointerdown=e=>{
   }
   clearHover();
   const item=e.target.closest('[data-id]')?.dataset.id;
-  const index=hitHandle(e,screen);
-  const id=index!=null?selected:item;
+  const rotating=edit&&tool==='select'&&!!e.target.closest('[data-rotate]');
+  const index=rotating?null:hitHandle(e,screen);
+  const id=rotating||index!=null?selected:item;
   const o=byId(id);
   const type=space||tool==='hand'||e.button===1?'pan':isDrawing()?'draw':edit&&o?'object':'pan';
-  drag={type,screen,start,id,pan:pan.slice(),index,previous:selected,initialDraft:draft,
+  drag={type,screen,start,id,rotating,pan:pan.slice(),index,previous:selected,initialDraft:draft,
     touch:e.pointerType==='touch',clickable:tool==='select'&&!space&&e.button===0};
   if(type==='draw'&&pointIndex!=null){pointIndex=null;drawOverlay()}
   if(type==='draw'&&(tool==='walk'||tool==='line'&&lineMode==='smooth'))drag.samples=[start];
@@ -1330,7 +1556,7 @@ plan.onpointermove=e=>{
     // A first finger resting on an object may be the start of a pinch.
     if(!drag.before)startObjectDrag();
     const o=byId(drag.id);
-    updateObject(o,drag.before.objects.find(obj=>obj.id===o.id),p,screen);
+    updateObject(o,drag.before.objects.find(obj=>obj.id===o.id),p,screen,e.shiftKey);
   }else{
     if(drag.samples){
       const events=e.getCoalescedEvents?.();
@@ -1391,7 +1617,7 @@ $('plus').onclick=()=>setZoom(1.25);
 $('minus').onclick=()=>setZoom(.8);
 $('percent').onclick=()=>setZoom(1/zoom);
 $('fit').onclick=fit;
-$('view').onclick=()=>setMode(false);
+$('view').onclick=()=>{if(!sceneSession)setMode(false)};
 $('edit').onclick=()=>setMode(true);
 $('openPanel').onclick=()=>hidePanel(false);
 $('collapse').onclick=()=>hidePanel(true);
@@ -1633,6 +1859,15 @@ $('upload').onchange=async e=>{
   }catch{toast('Не вдалося прочитати проєкт Le Dacha у форматі JSON')}
 };
 $('help').onclick=()=>showForm('Як працювати з планом',`
+  <p><b>Поворот.</b> У режимі редагування виберіть об’єкт і потягніть за круглу стрілку. Утримуйте Shift для кроку 15°. У властивостях можна ввести точний кут або повернути об’єкт на 90° в обидва боки. Додатний кут відраховується за годинниковою стрілкою.</p>
+  ${viewerSrc?`
+  <p><b>Висота в 3D.</b> У властивостях будинку, дерева або куща введіть висоту в метрах від землі до найвищої точки моделі. Залиште поле порожнім для умовної висоти. Розміри на плані зберігаються.</p>
+  <p><b>План і 3D.</b> У режимі «Перегляд» натисніть «3D», щоб оглянути поточний проєкт. Обертайте макет одним пальцем або лівою кнопкою миші. Змінюйте масштаб двома пальцями або коліщатком, пересувайте вид двома пальцями або правою кнопкою. Кнопка «Уся ділянка» або клавіша 0 повертає початковий ракурс. Натисніть компас, щоб спрямувати північ угору.</p>
+  <p>До перезавантаження сторінки редактор пам’ятає ракурс, масштаб і стан сітки 3D окремо для кожного проєкту.</p>
+  <p>У 3D натисніть на елемент або знайдіть його за назвою в меню «Об’єкти». У картці можна відкрити фото або перейти до редагування цього елемента у 2D.</p>
+  <p>«Лише об’єкти» приховує сітку, межі, розміри та допоміжні лінії в 3D. Натисніть ще раз, щоб повернути попередню розмітку.</p>
+  <p>Кнопка «План» або Esc повертає до креслення. «Редагування» відкриває інструменти 2D. PNG і SVG завжди містять креслення.</p>
+  `:''}
   <p>Натисніть назву проєкту вгорі, щоб переглянути збережені плани, створити новий проєкт, зробити копію або імпортувати JSON.</p>
   <p>Для імпортованих планів із відступами кнопки внизу наближають окремі зони. У меню сітки вмикаються відступи й висотні позначки з PDF. Це вихідні виміри, які не змінюються при переміщенні об’єктів.</p>
   <p><b>Сітка.</b> Клітинка дорівнює 10 × 10 см. Темніші лінії йдуть через 1 м. Коліщатко змінює масштаб навколо курсора, а жест двома пальцями — між дотиками. Кнопки «+» і «−» зберігають центр видимої області. Клавіша 0 вміщує весь план. Для переміщення затисніть пробіл або виберіть руку.</p>
@@ -1704,6 +1939,17 @@ $('export').onclick=()=>popup($('export'),[
 ]);
 document.addEventListener('keydown',e=>{
   if(dialog.open)return;
+  if(sceneSession){
+    if(sceneHost.shadowRoot?.querySelector('dialog[open]'))return;
+    if(e.key==='Escape'){
+      if(!menu.hidden)menu.hidden=true;
+      else showPlan();
+      e.preventDefault();
+    }else if((e.ctrlKey||e.metaKey)&&e.code==='KeyS'){
+      e.preventDefault();manualSave();
+    }
+    return;
+  }
   if(e.target.id==='photoUrl'&&(e.key==='Enter'||e.key==='Escape')){
     e.preventDefault();
     if(e.key==='Escape'){
@@ -1712,10 +1958,18 @@ document.addEventListener('keydown',e=>{
     }
     e.target.blur();return;
   }
+  if(e.key==='Enter'&&e.target.matches('#details input[name=rotation],#details input[name=heightM]')){
+    e.preventDefault();e.target.blur();return;
+  }
   if(e.key==='Escape'){
     if(e.target.matches('#details input[type=number]')){
       e.preventDefault();
       e.target.value=e.target.dataset.initial??e.target.defaultValue;
+      if(e.target.name==='heightM'){
+        $('heightError').hidden=true;
+        e.target.setCustomValidity('');
+        e.target.removeAttribute('aria-invalid');
+      }
       resetPreview();
       e.target.blur();
       return;

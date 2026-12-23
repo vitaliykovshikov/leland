@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Тестова ділянка у 3D · Le Dacha</title>
+  <link rel="icon" href="../logo.svg">
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="../logo.svg" alt="" width="35" height="35">Le Dacha</div>
+    <span id="projectName" class="title">Тестова ділянка</span><span class="tag">3D</span>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <button id="open" disabled title="Відкрити JSON з редактора" aria-label="Відкрити JSON">
+      <svg viewBox="0 0 24 24"><path d="M3 19V5q0-1 1-1h6l3 3h6q1 0 1 1v2M3 19l3-8h16l-3 8z"/></svg>
+      <span>Відкрити JSON</span>
+    </button>
+    <button id="reset" aria-label="Скинути ракурс" title="Скинути ракурс (0)" disabled>
+      <svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg><span>Скинути ракурс</span>
+    </button>
+    <button id="help" aria-label="Керування" title="Керування" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.5 2.6Q12 12.5 12 14m0 3h.01"/></svg>
+    </button>
+  </header>
+  <main>
+    <canvas tabindex="0" aria-label="Макет ділянки. Стрілки обертають камеру, плюс і мінус змінюють масштаб, нуль скидає ракурс."></canvas>
+    <div class="info">
+      <strong id="sheetSize"></strong><span id="area"></span>
+      <p id="caption"></p>
+      <div id="shapeWarning" role="status" hidden></div>
+      <div class="shortcuts">
+        <button id="stats" class="float" aria-haspopup="dialog"><span id="count"></span>
+          <svg viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></svg>
+        </button>
+        <button id="home" class="float" title="До будинку" hidden>
+          <svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10h-7v-7h-4v7H3z"/></svg>До будинку
+        </button>
+      </div>
+    </div>
+    <button class="compass" id="orientNorth" aria-label="Спрямувати північ угору" title="Спрямувати північ угору">
+      <span id="north"><b>Пн</b><svg viewBox="0 0 28 42"><path fill="#226247" d="M14 0 26 39 14 30Z"/><path fill="#80ad75" d="M14 0 2 39 14 30Z"/></svg></span>
+    </button>
+    <div class="dimension" id="widthLabel">30 м</div>
+    <div class="dimension" id="depthLabel">20 м</div>
+    <div class="toolbar" hidden>
+      <div class="layers">
+        <button id="grid" class="float" aria-pressed="false" aria-label="Сітка 1 м" title="Сітка 1 м">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18m6-18v18M3 9h18M3 15h18"/></svg>
+        </button>
+        <button id="objectsOnly" class="float" aria-pressed="false">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
+          Лише об’єкти
+        </button>
+      </div>
+      <div class="float views">
+        <button id="angle" aria-pressed="true" title="Вмістити всю ділянку під кутом (0)"><svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7Zm0 20V12l9-5m-9 5L3 7"/></svg>Уся ділянка</button>
+        <button id="above" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 14h8V3m0 6h10"/></svg>Згори</button>
+      </div>
+      <div class="float zoom">
+        <button id="minus" aria-label="Віддалити" title="Віддалити (−)"><svg viewBox="0 0 24 24"><path d="M5 12H19"/></svg></button>
+        <button id="plus" aria-label="Наблизити" title="Наблизити (+)"><svg viewBox="0 0 24 24"><path d="M5 12H19M12 5V19"/></svg></button>
+      </div>
+    </div>
+    <section class="float" id="objectCard" aria-labelledby="cardTitle" hidden>
+      <button id="cardClose" aria-label="Зняти вибір" title="Зняти вибір">
+        <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
+      </button>
+      <div class="cardMeta"><i id="cardColor"></i><span id="cardKind"></span></div>
+      <h2 id="cardTitle" aria-live="polite"></h2>
+      <dl id="cardMetrics"></dl>
+      <p id="cardNote"></p>
+      <a id="cardPhoto" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" hidden>
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m3 16 5-5 6 6 3-3 4 4"/><circle cx="15" cy="9" r="1.5"/></svg>
+        <span>Відкрити фото<small id="photoHost" dir="ltr"></small></span>
+        <svg viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>
+      </a>
+      <button id="cardEdit" hidden><svg viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L21 7l-4-4Zm10-10 4 4"/></svg>Редагувати у 2D</button>
+    </section>
+    <section id="status" role="status">
+      <h1>Завантаження макета…</h1>
+      <p></p><button hidden>Спробувати ще раз</button>
+      <noscript>Для перегляду увімкніть JavaScript.</noscript>
+    </section>
+  </main>
+  <dialog id="guide" aria-labelledby="helpTitle">
+    <form method="dialog">
+      <h2 id="helpTitle">Керування макетом</h2>
+      <dl>
+        <dt>Відкрити свій план</dt><dd>Експортуйте JSON у 2D-редакторі й натисніть «Відкрити JSON». Файл обробляється на пристрої.</dd>
+        <dt>Вибрати об’єкт</dt><dd>Натисніть на макет або знайдіть назву в меню «Об’єкти». У картці можна переглянути розміри, опис і відкрити фото в новій вкладці.</dd>
+        <dt>Обернути</dt><dd>Потягніть одним пальцем або лівою кнопкою миші.</dd>
+        <dt>Змінити масштаб</dt><dd>Зведіть чи розведіть два пальці або прокрутіть коліщатко миші.</dd>
+        <dt>Перемістити</dt><dd>Потягніть двома пальцями або правою кнопкою миші.</dd>
+        <dt>Лише об’єкти</dt><dd>Сховати сітку, межі, розміри й допоміжні лінії. Повторне натискання повертає попередню розмітку.</dd>
+        <dt>Зорієнтуватися</dt><dd>Натисніть компас, щоб повернути північ угору. «Уся ділянка» повертає огляд під кутом, «Згори» показує план без перспективи.</dd>
+        <dt>Клавіатура</dt><dd>Стрілки обертають, + і − змінюють масштаб, 0 повертає початковий ракурс.</dd>
+      </dl>
+      <button autofocus>Зрозуміло</button>
+    </form>
+  </dialog>
+  <dialog id="report" aria-labelledby="reportTitle">
+    <form method="dialog">
+      <h2 id="reportTitle">Об’єкти на плані</h2>
+      <p id="reportName"></p>
+      <button id="reportClose" aria-label="Закрити список" autofocus><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    </form>
+    <input id="objectQuery" type="search" placeholder="Знайти за назвою або типом" aria-label="Пошук об’єкта" autocomplete="off">
+    <div id="objectList"></div>
+    <details id="summary">
+      <summary>Зведення по ділянці</summary>
+      <dl id="counts"></dl>
+      <p id="omissions"></p>
+      <p>Якщо висоту не задано, модель має умовну висоту. Приховані об’єкти до підрахунку не входять.</p>
+    </details>
+  </dialog>
+  <dialog id="problem" aria-labelledby="problemTitle">
+    <form method="dialog">
+      <h2 id="problemTitle">Не вдалося відкрити план</h2>
+      <p>Виберіть файл JSON, експортований з Le Dacha. Поточний макет збережено на екрані.</p>
+      <button autofocus>Зрозуміло</button>
+    </form>
+  </dialog>
+  <script>
+    document.querySelector('#help').onclick = () => document.querySelector('dialog').showModal();
+    const statusPanel = document.querySelector('#status');
+    function showError(title, message) {
+      statusPanel.hidden = false;
+      statusPanel.querySelector('h1').textContent = title;
+      statusPanel.querySelector('p').textContent = message;
+      const retry = statusPanel.querySelector('button');
+      retry.hidden = false;
+      retry.onclick = () => location.reload();
+      document.body.classList.remove('ready');
+      document.querySelector('.toolbar').hidden = true;
+      document.querySelector('#reset').disabled = true;
+      document.querySelector('#open').disabled = true;
+    }
+  </script>
+  <script id="initialPlan" type="application/json">
+    {"version":1,"name":"Тестова ділянка","w":30,"h":20,"north":22.35,"objects":[
+      {"id":"o1","kind":"house","x":5,"y":5,"w":10,"h":7},
+      {"id":"o2","kind":"tree","x":19.1,"y":8.95,"w":7,"h":7}
+    ]}
+  </script>
+  <script src="dist/viewer.js" onerror="showError('Не вдалося завантажити макет', 'Перевірте, чи є файл dist/viewer.js у папці прототипу.')"></script>
+</body>
+</html>

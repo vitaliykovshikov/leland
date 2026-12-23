@@ -24,10 +24,11 @@ jobs:
       - name: Check scripts and collect public files
         id: collect
         run: |
-          for script in app.js icons.js dimensions.js site.js garden.js; do
+          for script in app.js icons.js dimensions.js site.js garden.js viewer3d/dist/viewer.js; do
             node --check "$script"
           done
-          mkdir public
+          mkdir -p public/viewer3d/dist
+          cp viewer3d/dist/viewer.js viewer3d/dist/LICENSES.txt public/viewer3d/dist/
           cp index.html style.css logo.svg LICENSE-icons.txt app.js icons.js dimensions.js site.js garden.js public/
           echo "artifact=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3

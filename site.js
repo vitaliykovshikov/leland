@@ -104,7 +104,7 @@ function editableWalkPoints(o){
   const count=clamp(Math.ceil(length/.1),2,4096);
   const samples=Array.from({length:count+1},(_,i)=>{
     const {x,y}=curve.getPointAtLength(length*i/count);
-    return [precise(x),precise(y)];
+    return turnPoint([x,y],pivot(o),o.rotation||0).map(precise);
   });
   return simplifyStroke(samples,.015);
 }
@@ -181,7 +181,7 @@ function siteLabels(){
   for(const [key,name] of [['vines','Виноградник'],['raised','Високі грядки'],['flowers','Клумби']]){
     const subset=project.objects.filter(o=>o.group===key&&!o.hidden);
     if(!subset.length||key==='flowers'&&s<14)continue;
-    const b=box({points:subset.flatMap(o=>o.points||corners(o))});
+    const b=box({points:subset.flatMap(planCorners)});
     auto.push({name,id:subset[0].id,label:[b.x+b.w/2,b.y-(key==='vines'&&surveyVisible()?1.1+20/s:12/s)]});
   }
   const taken=[];
@@ -222,7 +222,7 @@ function focusSite(target){
   if(!Object.hasOwn(zones,target))return fit();
   const subset=project.objects.filter(o=>!o.hidden&&zones[target].includes(o.kind));
   if(!subset.length)return fit();
-  const bounds=box({points:subset.flatMap(o=>o.points||corners(o))});
+  const bounds=box({points:subset.flatMap(planCorners)});
   const margin=target==='house'?1.5:3;
   focusBox(bounds.x-margin,bounds.y-margin,bounds.w+2*margin,bounds.h+2*margin);
 }

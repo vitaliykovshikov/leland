@@ -1,8 +1,11 @@
 # Plans and source documents are private to the workspace.
 *.json
+!/viewer3d/package.json
+!/viewer3d/package-lock.json
 *.pdf
 /tmp/
 /output/
+/outputs/
 /*.js
 !/app.js
 !/dimensions.js
@@ -13,3 +16,4 @@
 .env
 .env.*
 node_modules/
+/viewer3d/dist/le-dacha-3d.html
