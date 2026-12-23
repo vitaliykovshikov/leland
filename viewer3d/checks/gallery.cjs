@@ -55,5 +55,12 @@ objects.push(
   {kind:'redline',name:'Червона лінія',points:[[48,28],[56,28]]},
   {kind:'text',name:'Креслення',x:40,y:27,w:7,h:1.3}
 );
-module.exports={version:1,name:'Споруди, водойми й сад',w:58,h:30,north:22.35,
-  objects:objects.map((o,i)=>({id:'o'+(i+1),x:0,y:0,note:'',...o}))};
+// Append to preserve the original fixture IDs and performance samples.
+const species=require('../../species.js');
+const existing=new Set(objects.map(o=>o.species));
+Object.entries(species).filter(([key])=>!existing.has(key)).forEach(([key,v],i)=>{
+  const {kind,name,diameter:d}=v;
+  objects.push({kind,name,species:key,x:3.4+(i%9)*6.4-d/2,y:33+Math.floor(i/9)*6.4-d/2,w:d,h:d});
+});
+module.exports={version:1,name:'Споруди, водойми й сад',w:58,h:69,north:22.35,
+  objects:objects.map((o,i)=>({x:0,y:0,note:'',...o,id:'o'+(i+1)}))};

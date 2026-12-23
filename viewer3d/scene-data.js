@@ -1,3 +1,6 @@
+import species from '../species.js';
+import houseRoof from '../roof.js';
+
 // Convert a validated Le Dacha v1 plan to plain data, in metres. No DOM,
 // Three.js objects, project references, notes or photo URLs cross this boundary.
 const colors = {
@@ -16,10 +19,6 @@ const colors = {
 const round = new Set(['circle','tree','shrub','firePit','fountain','well','manhole']);
 const annotation = new Set(['line','redline','text','circle','rect','area']);
 const surfaces = new Set(['path','parking','concrete','pool','pond','dugout']);
-const species={
-  apple:['tree','#609333'],cherry:['tree','#9eaf53'],birch:['tree','#82a846'],
-  spruce:['tree','#33725a'],currant:['shrub','#508337'],lavender:['shrub','#8059ba']
-};
 export const gardenKinds=new Set(['borderPlants','flower','raised','beds','vine','compost','forest','orchard']);
 const models = new Set([
   ...gardenKinds,
@@ -122,7 +121,7 @@ function geometry(o, world) {
 function describe(o, world) {
   const {id,kind} = o;
   if(o.species!=null && (typeof o.species!=='string' || !Object.hasOwn(species,o.species) ||
-    species[o.species][0]!==kind))throw new Error('Invalid species');
+    species[o.species].kind!==kind))throw new Error('Invalid species');
   if(kind==='vine' && (!Number.isInteger(o.count)||o.count<2||o.count>500||o.points?.length!==2))
     throw new Error('Invalid trellis');
   const paved = o.paved && ['area','rect','circle'].includes(kind);
@@ -134,9 +133,11 @@ function describe(o, world) {
   const defaultPaving=paved && !o.originalColor && (!o.color || o.color===colors[kind]);
   const variantColor=(kind==='tree'||kind==='shrub') && o.variant ?
     [null,'#8da949','#598e55','#8fa04d'][o.variant] : null;
-  const color=defaultPaving ? colors.path : o.color ?? species[o.species]?.[1] ?? variantColor ?? colors[kind];
+  const color=defaultPaving ? colors.path : o.color ?? species[o.species]?.color ?? variantColor ?? colors[kind];
   const item = {id,kind,detail,color,...geometry(o,world)};
   if (o.heightM!==undefined) item.heightM=o.heightM;
+  const roof=houseRoof.profile(o);
+  if(roof)item.shape.roof=roof;
   if (o.species) item.species = o.species;
   if(kind==='forest' && o.rotation)item.forestRotation=o.rotation;
   if (o.variant!=null) item.variant = o.variant;
@@ -158,6 +159,7 @@ export function describeScene(project) {
   for (const o of project.objects) {
     if(o.heightM!==undefined && (!['house','tree','shrub'].includes(o.kind) ||
       !Number.isFinite(o.heightM) || o.heightM<=0))throw new Error('Invalid height');
+    if(!houseRoof.valid(o))throw new Error('Invalid roof');
     if (o.hidden || o.kind==='lawn') continue;
     const item = describe(o,world);
     const b = item.bounds;
@@ -168,7 +170,18 @@ export function describeScene(project) {
     frame = bounds(Math.min(frame.minX,b.minX), Math.min(frame.minZ,b.minZ),
       Math.max(frame.maxX,b.maxX), Math.max(frame.maxZ,b.maxZ));
   }
-  return {sheet,frame,north,northVector,objects};
+  const data={sheet,frame,north,northVector,objects};
+  if(Array.isArray(project.heights) && project.heights.length){
+    // Survey elevations have a common datum, independent of object heightM.
+    const rows=project.heights;
+    const valid=rows.length<=512 && rows.every(row=>Array.isArray(row) && row.length===3 &&
+      row.every(n=>Number.isFinite(n)&&Math.abs(n)<=10000));
+    data.survey={
+      hasParcels:project.objects.some(o=>o.kind==='parcel'),
+      points:valid ? rows.map(([x,y,z])=>({x:x-w/2,y:y-h/2,z})) : null
+    };
+  }
+  return data;
 }
 
 // Standalone file input does not go through the editor's validate() function.

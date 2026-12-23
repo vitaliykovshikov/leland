@@ -11,7 +11,7 @@ const xy = ([x,,z]) => new Vector2(x,-z);
 
 // Earcut can silently return only part of a self-intersecting polygon.
 // Reject crossings and non-adjacent touches before building a filled surface.
-function simple(points) {
+export function simple(points) {
   if(points.length<3 || Math.abs(ShapeUtils.area(points))<1e-8)return false;
   const side=(a,b,p)=>(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);
   const edges=points.map((a,i)=>{

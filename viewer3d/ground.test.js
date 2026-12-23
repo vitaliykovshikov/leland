@@ -92,6 +92,6 @@ test('bad contours get only an outline, including crossings with non-zero signed
   assert.deepEqual(summary.outlines,objects.map(o=>o.id));
   for(const o of objects) assert.ok(find(o.id).isLineLoop);
   assert.equal(summary.surfaces.length,9);
-  assert.equal(summary.models.length,46);
+  assert.equal(summary.models.length,93);
   assert.ok(summary.models.includes('o2'));
 });

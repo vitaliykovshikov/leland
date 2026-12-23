@@ -29,10 +29,10 @@ export function moveAt(controls, from, to, factor) {
 
 // Store the focus in plan coordinates. Changing the sheet dimensions moves
 // the scene origin but should not move this focus relative to the drawing.
-export function snapshot(controls,sheet,preset,grid) {
+export function snapshot(controls,sheet,preset,grid,shadows=true) {
   const camera=controls.object;
   return {
-    preset, grid, overhead:camera.isOrthographicCamera===true, zoom:camera.zoom,
+    preset, grid, shadows, overhead:camera.isOrthographicCamera===true, zoom:camera.zoom,
     x:controls.target.x-sheet.minX, y:controls.target.z-sheet.minZ,
     focusHeight:controls.target.y,
     offset:camera.position.clone().sub(controls.target).toArray()

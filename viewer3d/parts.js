@@ -54,6 +54,14 @@ export function parts() {
     const g=new ExtrudeGeometry(circle,{depth:h,bevelEnabled:false,curveSegments:24});
     add(g.rotateX(-Math.PI/2),color,0,y,0);
   }
+  // Reshape the parts already drawn, before adding independent surfaces.
+  function mapHeight(transform) {
+    for(const geometry of [...solid,...glass]){
+      const pos=geometry.attributes.position;
+      for(let i=0;i<pos.count;i++)pos.setY(i,transform(pos.getY(i)));
+      geometry.computeVertexNormals();
+    }
+  }
   function build() {
     const mesh=new Mesh(mergeGeometries(solid),new MeshStandardMaterial({
       vertexColors:true,flatShading:true,roughness:.82
@@ -71,5 +79,5 @@ export function parts() {
     }
     return mesh;
   }
-  return {add,box,cylinder,beam,rod,panel,ring,build};
+  return {add,box,cylinder,beam,rod,panel,ring,mapHeight,build};
 }

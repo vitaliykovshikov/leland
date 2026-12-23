@@ -6,6 +6,9 @@ import { Box3, Color, Matrix4, Vector3 } from 'three';
 import { readPlan, describeScene } from './scene-data.js';
 import { createPlot } from './model.js';
 import garden from './checks/garden.cjs';
+import species from '../species.js';
+import { objectInfo } from './selection.js';
+import ornamentals from './checks/ornamentals.cjs';
 
 function render(objects){
   const source={...garden,objects},json=JSON.stringify(source);
@@ -24,8 +27,9 @@ const matrix=(node,i)=>{
   return m;
 };
 
-test('all six SVG species have distinct crowns, correct diameter, colour and legacy fallback',()=>{
-  const species=runInNewContext(readFileSync(new URL('../garden.js',import.meta.url),'utf8')+'\ngarden.species');
+test('all SVG species have distinct crowns, correct diameter, colour and legacy fallback',()=>{
+  const definitions=runInNewContext(readFileSync(new URL('../garden.js',import.meta.url),'utf8')+'\ngarden.definitions()',{plantSpecies:species});
+  for(const key of Object.keys(species))assert.ok(definitions.includes('id="species-'+key+'"'),key);
   const objects=Object.entries(species).map(([key,{kind,diameter}])=>({
     kind,species:key,id:key,color:'#9961bb',x:3,y:1,w:diameter,h:diameter
   }));
@@ -47,7 +51,45 @@ test('all six SVG species have distinct crowns, correct diameter, colour and leg
     for(let i=0;i<color.count;i++)if(Math.abs(color.getX(i)-tint.r)+Math.abs(color.getY(i)-tint.g)+Math.abs(color.getZ(i)-tint.b)<.00001){match=true;break}
     assert.ok(match,o.id);
   }
-  assert.equal(signatures.size,8);
+  assert.equal(signatures.size,objects.length);
+});
+
+test('every tree has a smaller juvenile crown and old orchard trees keep separate IDs',()=>{
+  const types=Object.keys(species).filter(k=>species[k].base===k);
+  assert.equal(types.length,13);
+  for(const key of types){
+    const adult=species[key],small=species[key+'Young'];
+    assert.equal(small.base,key);
+    assert.ok(small.diameter<adult.diameter && small.height<adult.height);
+  }
+  for(const key of ['apple','plum'])assert.ok(species[key+'Old'].diameter>species[key].diameter);
+  const objects=Object.entries(species).filter(([,v])=>v.kind==='tree').map(([key,v])=>({
+    id:key,kind:'tree',species:key,x:1,y:1,w:v.diameter,h:v.diameter
+  }));
+  const {find}=render(objects);
+  for(const o of objects)close(find(o.id).userData.height,species[o.species].height);
+  const resized=render([{id:'legacy',kind:'tree',species:'apple',x:1,y:1,w:2,h:2}]);
+  close(resized.find('legacy').userData.height,2.56);
+});
+
+test('ornamental presets keep editable height, species, colour and growing conditions across JSON',()=>{
+  const {example}=ornamentals;
+  assert.equal(example.objects.length,12);
+  for(const explicit of [false,true]){
+    const objects=example.objects.map(o=>explicit?{...o,heightM:1.25,color:'#ed6b34'}:o);
+    const {find}=render(objects);
+    const data=readPlan(JSON.stringify({...example,objects}));
+    data.objects.forEach((item,i)=>{
+      const v=species[objects[i].species],height=find(item.id).userData.height;
+      close(height,explicit?1.25:v.height);
+      assert.equal(item.color,explicit?'#ed6b34':v.color);
+      const info=objectInfo(item,objects[i],{},height);
+      assert.equal(info.type,v.name);
+      const metrics=Object.fromEntries(info.metrics);
+      assert.equal(metrics['Світло'],v.light);
+      assert.equal(metrics['Ґрунт'],v.soil);
+    });
+  }
 });
 
 test('E: one visible root per garden object, no extra orchard trees, crops follow the SVG grids',()=>{

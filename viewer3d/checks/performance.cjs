@@ -34,26 +34,33 @@ async function run(){
       await page.goto(pathToFileURL(file).href);
       await page.waitForSelector('body.ready',{state:'attached'});
       if(await page.locator('#projectName').textContent()!==plan.name)throw Error('Unexpected plan');
-      const result=await page.evaluate(async()=>{
-        const canvas=document.querySelector('canvas'),gl=canvas.getContext('webgl2');
-        const ext=gl.getExtension('WEBGL_debug_renderer_info');
-        const gpu=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):'WebGL2';
-        const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
-        const first=performance.getEntriesByName('viewer-first-frame')[0].startTime;
-        const step=()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
-        for(let i=0;i<4;i++){step();await frame()}
-        const start=performance.now(),counts=[];
-        let elapsed=0;
-        while(elapsed<10000){
-          window.draws=0;step();await frame();
-          if(window.draws)counts.push(window.draws);
-          elapsed=performance.now()-start;
-        }
-        counts.sort((a,b)=>a-b);
-        return {gpu,px:[canvas.width,canvas.height],firstMs:Math.round(first),fps:+(counts.length*1000/elapsed).toFixed(2),
-          frames:counts.length,ms:Math.round(elapsed),draws:counts[Math.floor(counts.length/2)]};
-      });
-      console.log(JSON.stringify({objects:plan.objects.length,...result}));
+      const modes=await page.locator('#shadows').count()?[true,false]:[true];
+      for(const shadows of modes){
+        const result=await page.evaluate(async shadows=>{
+          const toggle=document.getElementById('shadows');
+          if(toggle && toggle.getAttribute('aria-pressed')!==String(shadows))toggle.click();
+          document.getElementById('angle').click();
+          const canvas=document.querySelector('canvas'),gl=canvas.getContext('webgl2');
+          const ext=gl.getExtension('WEBGL_debug_renderer_info');
+          const gpu=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):'WebGL2';
+          const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+          const first=performance.getEntriesByName('viewer-first-frame')[0].startTime;
+          const step=()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
+          await frame();await frame();
+          for(let i=0;i<4;i++){step();await frame()}
+          const start=performance.now(),counts=[];
+          let elapsed=0;
+          while(elapsed<10000){
+            window.draws=0;step();await frame();
+            if(window.draws)counts.push(window.draws);
+            elapsed=performance.now()-start;
+          }
+          counts.sort((a,b)=>a-b);
+          return {gpu,px:[canvas.width,canvas.height],firstMs:shadows?Math.round(first):undefined,fps:+(counts.length*1000/elapsed).toFixed(2),
+            frames:counts.length,ms:Math.round(elapsed),draws:counts[Math.floor(counts.length/2)]};
+        },shadows);
+        console.log(JSON.stringify({objects:plan.objects.length,shadows,...result}));
+      }
       await page.close();
     }
   }finally{await browser.close();fs.rmSync(dir,{recursive:true,force:true})}

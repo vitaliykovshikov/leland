@@ -37,7 +37,9 @@ const plantKey=({kind,species,color})=>kind+color+(species||'');
 function model(item,cache,objects) {
   const {kind,shape,color,bounds}=item;
   const plant=kind==='tree' || kind==='shrub';
-  const key=plant ? plantKey(item) : kind+color+(kind==='septic' ? ':'+shape.width+':'+shape.depth : '');
+  let key=plant ? plantKey(item) : kind+color;
+  if(kind==='septic')key+=':'+shape.width+':'+shape.depth;
+  if(shape.roof)key+=':'+shape.roof.type+':'+shape.roof.rise/shape.roof.height;
   if(!cache.has(key)) {
     let base;
     if(plant)base=plantModel(item);
@@ -62,7 +64,7 @@ function model(item,cache,objects) {
   const mesh=base.clone();
   // The template starts at ground level. Only Y changes, including on a
   // rotated house or an individual plant sharing the same geometry.
-  const height=item.heightM ?? (plant ? plantHeight(item) : size.y);
+  const height=item.heightM ?? shape.roof?.height ?? (plant ? plantHeight(item) : size.y);
   const rotation=kind==='stairs' ? stairRotation(item,objects) : shape.vertical ? -Math.PI/2 : 0;
   const swap=Math.abs(rotation)===Math.PI/2;
   mesh.rotation.y=rotation;

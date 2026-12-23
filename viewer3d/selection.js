@@ -1,6 +1,9 @@
 import {
   CanvasTexture, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Raycaster, SRGBColorSpace
 } from 'three';
+import { housePreviews } from './external-house.js';
+import species from '../species.js';
+import houseRoof from '../roof.js';
 import { routePaths } from './routes.js';
 
 const titles={
@@ -11,8 +14,7 @@ const titles={
   borderPlants:'Насадження',beds:'Грядки',flower:'Клумба',raised:'Висока грядка',vine:'Шпалера',
   compost:'Компост',path:'Доріжка з плитки',concrete:'Бетонне покриття',parking:'Парковка',
   pond:'Ставок',dugout:'Копанка',pool:'Басейн',walk:'Доріжка',road:'Дорога',parcel:'Межа ділянки',
-  area:'Область',rect:'Прямокутник',circle:'Коло',line:'Лінія',redline:'Червона лінія',text:'Текст',
-  apple:'Яблуня',cherry:'Вишня',birch:'Береза',spruce:'Ялина',currant:'Смородина',lavender:'Лаванда'
+  area:'Область',rect:'Прямокутник',circle:'Коло',line:'Лінія',redline:'Червона лінія',text:'Текст'
 };
 const number=n=>n.toLocaleString('uk-UA',{maximumFractionDigits:4});
 const metres=n=>number(n)+' м';
@@ -28,7 +30,7 @@ export function photoLink(value){
 
 export function objectInfo(item,record,editor={},modelHeight){
   const {kind,shape}=item;
-  const type=editor.type?.(record)||titles[item.species||kind];
+  const type=editor.type?.(record)||species[item.species]?.name||titles[kind];
   const name=typeof record.name==='string'&&record.name.trim()||type;
   const metrics=[];
   if(shape.type==='stroke'){
@@ -56,6 +58,14 @@ export function objectInfo(item,record,editor={},modelHeight){
   }else if(modelHeight && ['house','tree','shrub'].includes(kind)){
     metrics.push(['Умовна висота',metres(+modelHeight.toFixed(2))]);
   }
+  if(kind==='house'){
+    const roof=shape.roof;
+    metrics.push(['Дах',houseRoof.types[roof?.type??'gable']]);
+    if(roof?.rise)metrics.push(['Підйом даху',metres(roof.rise)]);
+    if(roof)metrics.push(['Висота карниза',metres(roof.eaves)]);
+  }
+  const plant=species[item.species];
+  if(plant?.light)metrics.push(['Світло',plant.light],['Ґрунт',plant.soil]);
   if(Number.isFinite(record.rotation)&&record.rotation)metrics.push(['Поворот',number(record.rotation)+'°']);
   return {name,type,metrics,note:typeof record.note==='string'?record.note.trim():'',
     photo:(editor.photoLink||photoLink)(record.photoUrl)};
@@ -201,10 +211,25 @@ export function highlight(root,id){
   };
 }
 
-export function inspector(root,editor,requestPaint,locate){
+export function inspector(root,editor,requestPaint,locate,disposeScene,refreshShadows){
   const $=id=>root.getElementById(id);
   const panel=$('objectCard'),report=$('report'),search=$('objectQuery');
   let scene,items,records,selected=null,restore;
+  const previews=housePreviews($,(old,next)=>{
+    restore?.();
+    restore=null;
+    if(old!==next){
+      old.parent.add(next);
+      old.removeFromParent();
+    }
+    const scroll=panel.scrollTop;
+    const left=panel.classList.contains('left'),high=panel.classList.contains('high');
+    choose(selected,null,false);
+    panel.classList.toggle('left',left);
+    panel.classList.toggle('high',high);
+    panel.scrollTop=scroll;
+    refreshShadows();
+  },disposeScene);
   const details=new Map();
   const info=item=>{
     if(!details.has(item.id))details.set(item.id,objectInfo(item,records.get(item.id),editor,scene.heights.get(item.id)));
@@ -224,8 +249,9 @@ export function inspector(root,editor,requestPaint,locate){
     panel.hidden=!selected;
     $('cardPhoto').removeAttribute('href');
     requestPaint();
+    const item=items.get(selected);
+    const external=previews.display(item,node);
     if(!selected)return;
-    const item=items.get(id);
     const {name,type,metrics,note,photo}=info(item);
     restore=highlight(node,id);
     $('cardTitle').textContent=name;
@@ -243,7 +269,10 @@ export function inspector(root,editor,requestPaint,locate){
     if(node.userData.invalidContour){
       $('cardMetrics').append(element('dt','Контур'),element('dd','Перевірте вершини'));
     }else{
-      for(const [key,value] of metrics)$('cardMetrics').append(element('dt',key),element('dd',value));
+      for(const [key,value] of metrics){
+        if(external && ['Дах','Підйом даху','Висота карниза'].includes(key))continue;
+        $('cardMetrics').append(element('dt',key),element('dd',value));
+      }
     }
     // Keep a near-edge selection clear of the floating card.
     panel.classList.toggle('left',position?.x>.22);
@@ -304,6 +333,7 @@ export function inspector(root,editor,requestPaint,locate){
     selected=null;
     panel.hidden=true;
     $('cardPhoto').removeAttribute('href');
+    previews.clear();
     details.clear();
     $('objectList').replaceChildren();
   }

@@ -15,7 +15,7 @@ const {settings,catalog}=runInNewContext(
   app.slice(app.indexOf('const settings ='),app.indexOf('const projectPrefix'))+
   app.slice(app.indexOf('const preset=kind'),app.indexOf('function catalogItem'))+
   '\n({settings,catalog})',{
-    garden:runInNewContext(read('garden.js')+'\ngarden'),
+    garden:runInNewContext(read('species.js')+read('garden.js')+'\ngarden'),
     siteKinds:runInNewContext(read('site.js')+'\nsiteKinds')
   });
 

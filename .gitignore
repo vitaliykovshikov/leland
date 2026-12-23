@@ -12,6 +12,8 @@
 !/icons.js
 !/site.js
 !/garden.js
+!/species.js
+!/roof.js
 .DS_Store
 .env
 .env.*

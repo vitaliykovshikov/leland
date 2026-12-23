@@ -1,9 +1,12 @@
+import species from '../species.js';
 import {
   CanvasTexture, DirectionalLight, HemisphereLight, Mesh, MeshBasicMaterial,
   OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene, Vector3, WebGLRenderer
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createPlot } from './model.js';
+import { terrainView } from './terrain-view.js';
+import { eyeLevel } from './eye-level.js';
 import { bindNavigation, maxTilt, snapshot, restore } from './navigation.js';
 import { bindTap, inspector, objectInfo, pick, textMesh } from './selection.js';
 import { describeScene, readProject, gardenKinds } from './scene-data.js';
@@ -19,9 +22,10 @@ function makeScene(data,records) {
   for(const height of heights.values())tallest=Math.max(tallest,height);
   const radius = span/2+Math.max(10,tallest);
   const sun = new DirectionalLight(0xfff5de,2.22);
+  // Fixed in plan coordinates. A light south of the plot projects each
+  // metre of height 18/23 m north, independently of the viewing angle.
   sun.target.position.fromArray(frame.center);
   sun.position.set(-18*northVector[0],23,-18*northVector[2]).setLength(radius*2).add(sun.target.position);
-  sun.castShadow = true;
   Object.assign(sun.shadow.camera, {left:-radius,right:radius,bottom:-radius,top:radius,near:.1,far:radius*4});
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.mapSize.set(2048,2048);
@@ -43,7 +47,7 @@ function makeScene(data,records) {
   shadow.position.y=-.8;
   shadow.renderOrder=-1;
   scene.add(shadow);
-  return {scene,grid,summary,plot,drawing,heights,tallest};
+  return {scene,sun,grid,summary,plot,drawing,heights,tallest};
 }
 
 function disposeScene(scene) {
@@ -85,11 +89,16 @@ function showDetails($,data,{drawing,summary,heights}) {
   const garden=objects.filter(o=>gardenKinds.has(o.kind)&&modeled.has(o.id)).length;
   const houses=objects.filter(o=>o.kind==='house').length;
   const trees=objects.filter(o=>o.kind==='tree').length;
+  const perennials=objects.filter(o=>species[o.species]?.perennial).length;
   const bushes=objects.filter(o=>o.kind==='shrub').length;
+  const vines=objects.filter(o=>species[o.species]?.section==='Ліани').length;
+  const grasses=objects.filter(o=>species[o.species]?.section==='Злаки').length;
   $('counts').replaceChildren();
   for(const [label,value] of [['Контури ділянок',parcels.length],['Будинки',houses],
     ['Інші споруди й малі об’єкти',models.length-houses-trees-bushes-garden],
-    ['Дерева',trees],['Кущі',bushes],['Сад і город',garden],['Покриття й водойми',surfaces.length],
+    ['Дерева',trees],['Кущі',bushes-perennials-vines-grasses],
+    ...(perennials?[['Багаторічники',perennials]]:[]),...(vines?[['Ліани',vines]]:[]),...(grasses?[['Злаки',grasses]]:[]),
+    ['Сад і город',garden],['Покриття й водойми',surfaces.length],
     ['Доріжки та дороги',routes.length],
     ['Лише обрис',outlines.length],['Плоскі проєкції',flat.length],['Пропущено',skipped.length],
     ['Усього',objects.length]]) {
@@ -111,12 +120,11 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
   const context = canvas.getContext('webgl2',{alpha:true,antialias:true});
   if (!context) throw new Error('WebGL 2 недоступний. Перевірте апаратне прискорення або спробуйте інший браузер.');
   const renderer = new WebGLRenderer({canvas,context,alpha:true,antialias:true});
-  renderer.shadowMap.enabled = true;
+  let shadows=savedView?.shadows??true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
   let data, frame, sheet, current;
-  let focusHouse=false;
+  let focusHouse=false,terrain=null;
   const perspective = new PerspectiveCamera(30,1,.1,350);
   const overhead = new OrthographicCamera(-1,1,1,-1,.1,350);
   let camera = perspective;
@@ -131,6 +139,7 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
   let width, height, pending=0, initial=true, disposed=false;
   const events = new AbortController();
   const observer=new ResizeObserver(size);
+  const eye=eyeLevel(root,events.signal,requestPaint);
   function locate(item){
     const center=new Vector3().fromArray(item.bounds.center);
     const point=center.clone().project(camera);
@@ -142,8 +151,11 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
     controls.update();
     return {x:0,y:0};
   }
-  const selection=inspector(root,editor,requestPaint,locate);
+  const selection=inspector(root,editor,requestPaint,locate,disposeScene,()=>{
+    renderer.shadowMap.needsUpdate=shadows;
+  });
   const cancelTap=bindTap(canvas,events.signal,point=>{
+    if(terrain)return terrain.probe(point,camera,width,height);
     if(current&&!disposed)selection.choose(pick(camera,point,current),point);
   });
   const navigation=bindNavigation(canvas,controls,events.signal,requestPaint,()=>{initial=false});
@@ -153,7 +165,7 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
     if(current && !context.isContextLost()) navigation.flush();
     if(current && width && height) {
       const preset=initial && !focusHouse;
-      lastView=snapshot(controls,sheet,preset,current.grid.visible);
+      lastView=terrain?.view ?? snapshot(controls,sheet,preset,current.grid.visible,shadows);
     }
     disposed=true;
     events.abort();
@@ -161,6 +173,7 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
     cancelAnimationFrame(pending);
     controls.dispose();
     selection.clear();
+    if(terrain)disposeScene(terrain.scene);
     if(current)disposeScene(current.scene);
     renderer.dispose();
     if(!context.isContextLost()) renderer.forceContextLoss();
@@ -183,8 +196,8 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
     const y=(1-point.y)*height/2+dy*side*16;
     el.hidden = point.z>1 || point.z< -1 || x<18 || x>width-18 || y<22 ||
       y>height-22 || (y<100 && (x<175 || x>width-120)) ||
-      (y>height-94 && (Math.abs(x-width/2)<154 || x<260 || x>width-142)) ||
-      (width<=760 && y>height-145 && x<180);
+      (y>height-94 && (Math.abs(x-width/2)<154 || x<390 || x>width-142)) ||
+      (width<=760 && y>height-154 && x<325);
     el.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-50%) rotate('+angle+'rad)';
   }
   function paint() {
@@ -196,11 +209,12 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
       perspective.near=Math.max(.1,controls.getDistance()*.08);
       perspective.updateProjectionMatrix();
     }
-    renderer.render(current.scene,camera);
-    const azimuth=controls.getAzimuthalAngle();
+    renderer.render(terrain?.scene||current.scene,eye.camera||camera);
+    const azimuth=eye.camera?eye.azimuth:controls.getAzimuthalAngle();
     const rotation=data.north+azimuth*180/Math.PI;
     $('north').style.transform='rotate('+rotation+'deg)';
     $('north').firstElementChild.style.transform='rotate('+(-rotation)+'deg)';
+    if(eye.camera)return eye.draw();
     const top=controls.getPolarAngle()<.001;
     const x=camera.position.x>=controls.target.x?sheet.maxX:sheet.minX;
     const z=top || camera.position.z<controls.target.z?sheet.minZ:sheet.maxZ;
@@ -289,6 +303,7 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
     controls.maxZoom=Math.max(12,2*half/2.5);
     Object.assign(overhead,{left:-half*aspect,right:half*aspect,top:half,bottom:-half});
     overhead.updateProjectionMatrix();
+    if(eye.camera)eye.resize();
     if(initial) fit(camera===overhead,focusHouse);
     else {
       controls.update();
@@ -296,9 +311,18 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
     }
   }
   function zoom(inward) {
+    if(eye.camera)return eye.changeZoom(inward?1.25:.8);
     initial=false;
     if(inward) controls.dollyIn(.8);
     else controls.dollyOut(.8);
+  }
+
+  function setShadows(enabled) {
+    shadows=enabled;
+    current.sun.castShadow=enabled;
+    renderer.shadowMap.enabled=enabled;
+    renderer.shadowMap.needsUpdate=enabled;
+    $('shadows').setAttribute('aria-pressed',String(enabled));
   }
 
   function objectsOnly(active) {
@@ -309,12 +333,45 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
     $('grid').disabled=active;
     $('grid').setAttribute('aria-pressed',String(!active && current.grid.visible));
     // Frame markers cast shadows. Refresh their shadow map only on change.
-    renderer.shadowMap.needsUpdate=true;
+    renderer.shadowMap.needsUpdate=shadows;
   }
+
+  $('terrainStart').onclick=()=>{
+    if(terrain || eye.camera || !data.survey)return;
+    navigation.flush();
+    cancelTap();
+    terrain={...terrainView(data,$,requestPaint),initial,focusHouse,
+      view:snapshot(controls,sheet,initial&&!focusHouse,current.grid.visible,shadows)};
+    root.querySelector('main').classList.add('terrain-active');
+    $('terrainPanel').hidden=false;
+    $('terrainBack').focus({preventScroll:true});
+    fit(true);
+  };
+  function leaveTerrain(resume=true){
+    if(!terrain)return;
+    navigation.reset();
+    cancelTap();
+    const {view,scene}=terrain;
+    disposeScene(scene);
+    root.querySelector('main').classList.remove('terrain-active');
+    $('terrainPanel').hidden=true;
+    ({focusHouse,initial}=terrain);
+    terrain=null;
+    if(!resume)return;
+    controls.object=camera=view.overhead ? overhead : perspective;
+    if(initial)fit(view.overhead,focusHouse);
+    else restore(controls,sheet,view);
+    $('terrainStart').focus({preventScroll:true});
+    requestPaint();
+  }
+  $('terrainBack').onclick=()=>leaveTerrain();
 
   function load({data:next,records}) {
     const source=new Map(records.map(record=>[record.id,record]));
     const replacement=makeScene(next,source);
+    leaveTerrain(false);
+    $('terrainStart').hidden=!next.survey;
+    eye.exit(false);
     cancelTap();
     selection.clear();
     replacement.grid.visible=current?.grid.visible ?? savedView?.grid ?? false;
@@ -322,6 +379,7 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
     current=replacement;
     data=next;
     ({frame,sheet}=next);
+    setShadows(shadows);
     objectsOnly(false);
     showDetails($,next,current);
     selection.load(current,next,source);
@@ -330,7 +388,14 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
     camera=perspective;
     size();
   }
+  $('eyeStart').onclick=()=>{
+    navigation.flush();
+    navigation.reset();
+    cancelTap();
+    eye.start(data,current.tallest);
+  };
   $('orientNorth').onclick=()=>{
+    if(eye.camera)return eye.north();
     initial=false;
     controls.rotateLeft(controls.getAzimuthalAngle()+data.north*Math.PI/180);
     requestPaint();
@@ -351,7 +416,7 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
         $('open').disabled=disposed;
       }
     };
-    $('reset').onclick=()=>fit(false);
+    $('reset').onclick=()=>{leaveTerrain(false);eye.exit(false);fit(false)};
   }
   $('home').onclick=()=>fit(false,true);
   controls.addEventListener('start',()=>{initial=false});
@@ -365,14 +430,28 @@ function start(root, firstPlan, onFailure, savedView, editor={}) {
     selection.visibility();
     requestPaint();
   };
+  $('shadows').onclick=()=>{
+    setShadows(!shadows);
+    requestPaint();
+  };
   $('grid').onclick=()=>{
     const {grid}=current;
     grid.visible=!grid.visible;
     $('grid').setAttribute('aria-pressed',String(grid.visible));
     requestPaint();
   };
+  // The editor handles Escape on document. Leave a temporary view before leaving 3D.
   window.addEventListener('keydown',e=>{
-    if(disposed || navigation.active || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey ||
+    if((!eye.camera&&!terrain)||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||
+       root.querySelector('dialog[open]')||document.querySelector('dialog[open],#menu:not([hidden])'))return;
+    if(terrain ? e.key==='Escape' : eye.key(e.key)){
+      if(terrain)leaveTerrain();
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  },{capture:true,signal:events.signal});
+  window.addEventListener('keydown',e=>{
+    if(eye.camera||disposed || navigation.active || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey ||
        root.activeElement?.matches('input,textarea,select,[contenteditable]') || root.querySelector('dialog[open]') || document.querySelector('dialog[open]') ||
        document.querySelector('#menu:not([hidden])') || e.target.matches?.('input,textarea,select,[contenteditable]'))return;
     const step=Math.PI/24;

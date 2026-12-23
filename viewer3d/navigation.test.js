@@ -20,6 +20,13 @@ function orbit(top=false) {
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,a+' differs from '+b);
 const sheet={minX:-15,minZ:-10};
 
+test('view snapshots default to shadows on and preserve an explicit opt-out',()=>{
+  const c=orbit();
+  const initial=snapshot(c,sheet,false,false);
+  assert.equal(initial.shadows,true);
+  assert.deepEqual(snapshot(c,sheet,false,false,false),{...initial,shadows:false});
+});
+
 for (const top of [false,true]) {
   const mode=top?'orthographic':'perspective';
   test(mode+' zoom and pan preserve the same edge point through both zoom limits',()=>{

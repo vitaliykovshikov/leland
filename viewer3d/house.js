@@ -1,3 +1,4 @@
+import houseRoof from '../roof.js';
 import { shade } from './parts.js';
 
 // Local +X is the photographed gable, -X faces the separate terrace.
@@ -91,15 +92,103 @@ function chimney(p){
   p.cylinder(0xc2cbd0,.145,.087,x,5.126,z,.018,16);
 }
 
-export function house(p,color){
+// Keep the same outline as the photographed model. Heights in template space
+// are fitted to the requested total by model.js, including the ridge cover.
+function fittedRoof(p,color,{type,height,rise}){
+  const top=houseRoof.defaultHeight,x=3.26,z=1.84;
+  const eave=top*(1-rise/height),trim=Math.min(.135,eave*.07);
+  const base=eave-trim;
+  // All facade details stay below the cornice. The flue and attic window
+  // above it follow the roof, so the chimney cannot displace the ridge.
+  p.mapHeight(y=>y<=plate ? y*base/plate : base+(y-plate)*(top-base)/(top-plate));
+  if(type==='flat'){
+    const lip=trim*.38;
+    p.box(color,2*x,trim-lip,2*z,0,base+(trim-lip)/2,0);
+    for(const s of sides){
+      p.box(steel,2*x,lip,.09,0,top-lip/2,s*(z-.045));
+      p.box(steel,.09,lip,2*z-.18,s*(x-.045),top-lip/2,0);
+    }
+    return;
+  }
+
+  const shed=type==='shed',hip=type==='hip';
+  const slopes=shed?[1]:sides;
+  // The gable and the high side of a shed continue up to the roof. Only
+  // the hipped roof has a horizontal eave on all four sides.
+  if(hip)p.box(frame,2*x,trim,2*z,0,eave-trim/2,0);
+  else{
+    p.box(plaster,2*end,trim,2*wall,0,eave-trim/2,0);
+    for(const s of slopes)p.box(frame,2*x,trim,.04,0,eave-trim/2,s*(z-.02));
+  }
+  const seam=Math.min(.038,(top-eave)*.09,trim*.45);
+  const high=top-seam;
+  const ridge=hip?1.35:x;
+  const peakZ=shed?-z:0;
+  const low=[-x,eave,z],right=[x,eave,z];
+  const a=[-ridge,high,peakZ],b=[ridge,high,peakZ];
+  const plane=points=>{
+    p.panel(color,points);
+    if(!hip)p.panel(frame,points.map(([u,v,w])=>[u,v-trim,w]).reverse());
+  };
+  plane([low,right,b,a]);
+  if(!shed)plane([a,b,[x,eave,-z],[-x,eave,-z]]);
+  for(const s of sides){
+    if(hip){
+      p.panel(shade(color,.82),[[s*x,eave,s*z],[s*x,eave,-s*z],[s*ridge,high,0]]);
+    }else{
+      // Close the triangular end wall up to the underside of the overhang.
+      const lift=(high-eave)*(z-wall)/(shed?2*z:z);
+      const side=[[s*end,eave,-wall],[s*end,shed?high-lift:eave+lift,-wall]];
+      if(!shed)side.push([s*end,high,0]);
+      side.push([s*end,eave+lift,wall],[s*end,eave,wall]);
+      p.panel(plaster,s===1?side:side.reverse());
+      for(const dir of slopes){
+        const start=[s*x,eave,dir*z],finish=[s*x,high,peakZ];
+        const edge=[start,[s*x,base,dir*z],[s*x,high-trim,peakZ],finish];
+        p.panel(steel,s*dir===1?edge:edge.reverse());
+      }
+    }
+  }
+  if(shed){
+    const back=high-(high-eave)*(z-wall)/(2*z);
+    p.panel(plaster,[[end,eave,-wall],[-end,eave,-wall],[-end,back,-wall],[end,back,-wall]]);
+    p.panel(steel,[[x,high-trim,-z],[-x,high-trim,-z],[-x,high,-z],[x,high,-z]]);
+  }
+  // Raised seams follow the slope and terminate exactly at the hips.
+  const light=shade(color,1.28);
+  for(const s of slopes){
+    for(let i=-17;i<=17;i++){
+      const u=i*.182;
+      const t=hip?Math.min(1,(x-Math.abs(u)-.02)/(x-ridge)):1;
+      const y=eave+(high-eave)*t,w=s*z+(peakZ-s*z)*t;
+      p.beam(light,[u,eave,s*z],[u,y,w],.025,seam);
+    }
+  }
+  if(hip)for(const s of sides){
+    for(let i=-9;i<=9;i++){
+      const w=i*.187,t=1-Math.abs(w)/z;
+      p.beam(light,[s*x,eave,w],[s*(x-t*(x-ridge)),eave+(high-eave)*t,w],.025,seam);
+    }
+    for(const dir of sides)p.rod(steel,[s*x,eave,dir*z],[s*ridge,high,0],seam*.8);
+  }
+  p.box(light,2*ridge,seam,.11,0,top-seam/2,shed?-z+.055:0);
+  for(const s of slopes){
+    const down=-2.75;
+    p.box(steel,2*x,.5*trim,.064,0,eave-trim*.32,s*(z+.032));
+    p.rod(frame,[down,eave-trim*.48,s*1.865],[down,eave*.87,s*1.63],Math.min(.043,trim*.29));
+    p.rod(frame,[down,eave*.87,s*1.63],[down,eave*.05,s*1.63],.043);
+  }
+}
+
+export function house(p,color,{roof}={}){
   p.box(0x848e87,2*end,.095,2*wall,0,.0475,0);
   p.box(plaster,2*end,plate-.095,2*wall,0,(plate+.095)/2,0);
   for(const s of sides){
-    p.panel(plaster,[[s*end,plate,-s*wall],[s*end,peak,0],[s*end,plate,s*wall]]);
+    if(!roof)p.panel(plaster,[[s*end,plate,-s*wall],[s*end,peak,0],[s*end,plate,s*wall]]);
     p.box(steel,.054,.034,2*wall+.04,s*end,plate-.057,0);
   }
   windowUnit(p,1,0,2.128,2.056,.814,[.2,.27,.27,.26]);
-  windowUnit(p,1,0,3.432,.986,.61,[.22,.56,.22]);
+  if(!roof||roof.type==='gable'&&roof.rise/roof.height>.14)windowUnit(p,1,0,3.432,.986,.61,[.22,.56,.22]);
   windowUnit(p,0,.03,2.173,3.076,.881,[.25,.24,.25,.26]);
   // The rear faces the terrace. Its door is indicative, as it is obscured
   // in the reference views. The terrace and stairs stay separate objects.
@@ -107,7 +196,8 @@ export function house(p,color){
   p.box(0x45535d,.036,1.76,.84,-end-.067,1.47,-.51);
   p.box(0xc3c6bc,.039,.166,.038,-end-.096,1.39,-.21);
   windowUnit(p,-1,.704,1.95,1.074,1.027,[.48,.52]);
-  metalRoof(p,color);
+  if(!roof)metalRoof(p,color);
   sideCanopy(p,color);
   chimney(p);
+  if(roof)fittedRoof(p,color,roof);
 }

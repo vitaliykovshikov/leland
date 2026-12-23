@@ -2,6 +2,8 @@ name: Publish Le Dacha
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -12,6 +14,8 @@ concurrency:
 
 jobs:
   build:
+    # One requested publication of 3D-18, only from the previous main revision.
+    if: github.event_name == 'workflow_dispatch' || (github.event.before == '964600994d86b914eedfe0aa505969106146711e' && startsWith(github.event.head_commit.message, 'Release 3D-18'))
     runs-on: ubuntu-latest
     outputs:
       artifact: ${{ steps.collect.outputs.artifact }}
@@ -22,12 +26,12 @@ jobs:
       - name: Check scripts and collect public files
         id: collect
         run: |
-          for script in app.js icons.js dimensions.js site.js garden.js viewer3d/dist/viewer.js; do
+          for script in app.js icons.js dimensions.js site.js species.js garden.js roof.js viewer3d/dist/viewer.js; do
             node --check "$script"
           done
           mkdir -p public/viewer3d/dist
           cp viewer3d/dist/viewer.js viewer3d/dist/LICENSES.txt public/viewer3d/dist/
-          cp index.html style.css logo.svg LICENSE-icons.txt app.js icons.js dimensions.js site.js garden.js public/
+          cp index.html style.css logo.svg LICENSE-icons.txt app.js icons.js dimensions.js site.js species.js garden.js roof.js public/
           echo "artifact=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
         with:

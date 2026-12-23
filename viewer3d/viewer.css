@@ -33,9 +33,9 @@ body:not(.ready) :is(canvas,.info,.compass,.dimension){visibility:hidden}
 .toolbar{position:absolute;bottom:max(var(--edge),env(safe-area-inset-bottom));left:var(--edge);right:var(--edge);justify-content:space-between;pointer-events:none}
 .float{background:#fff;box-shadow:0 3px 12px #223b2910,0 1px 3px #223b290a;border:1px solid #d7dfd9;border-radius:13px;pointer-events:auto}
 #grid{width:50px;height:50px}
-.layers{display:flex;gap:8px}
-#objectsOnly{height:50px;padding:0 14px;white-space:nowrap}
-#objectsOnly[aria-pressed=true]{border-color:var(--green)}
+.layers,.displayOptions{display:flex;gap:8px}
+.displayOptions button{height:50px;padding:0 14px;white-space:nowrap}
+.displayOptions [aria-pressed=true]{border-color:var(--green)}
 .objects-only :is(.dimension,#sheetSize,#area,#caption){display:none}
 main.objects-only .info{padding:0;background:none;border:0;box-shadow:none}
 .objects-only .shortcuts{margin:0}
@@ -65,8 +65,13 @@ dialog button:enabled:hover,#status button:enabled:hover{background:#194e39}
   .toolbar{left:10px;right:10px}.zoom button{min-width:38px}
 }
 @media(max-width:376px){.views button{padding:0 5px}.zoom{flex-direction:column-reverse}.zoom:before{width:18px;height:1px}.toolbar{align-items:end}}
+@media(max-width:1050px){
+  .views{position:static;transform:none}
+  .displayOptions button{font-size:13px;padding:0 11px}
+}
 @media(max-width:760px){
-  #objectsOnly{position:absolute;bottom:calc(100% + 8px);left:0;height:44px;font-size:13px;padding:0 11px}
+  .displayOptions{position:absolute;bottom:calc(100% + 8px);left:0}
+  .displayOptions button{height:44px}
 }
 .title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header>*:not(.title){flex-shrink:0}
@@ -123,7 +128,7 @@ header>*:not(.title){flex-shrink:0}
   overflow:auto;touch-action:pan-y;padding:17px 18px 16px;border-radius:16px;
   background:#fffffff7;box-shadow:0 8px 34px #173f2921,0 2px 5px #173f290a
 }
-@media(min-width:701px) and (min-height:531px){
+@media(min-width:761px) and (min-height:531px){
   #objectCard.left{left:var(--edge);right:auto;max-height:calc(100% - 244px)}
 }
 #objectCard h2{font-size:19px;line-height:1.22;margin:6px 20px 0 0}
@@ -158,7 +163,7 @@ header>*:not(.title){flex-shrink:0}
 #objectList b{font-size:18px;color:#508366;font-weight:500}
 #summary{border-top:1px solid #e1e8e2;margin-top:10px;font-size:13px}
 #summary summary{padding-top:14px;cursor:pointer;font-weight:600;color:var(--green)}
-@media(max-width:700px){
+@media(max-width:760px){
   #objectCard{bottom:calc(var(--edge) + 118px);max-height:min(42%,340px);right:var(--edge);padding:13px 15px}
   #objectCard h2{font-size:17px}
   @media(min-height:531px){
@@ -171,3 +176,58 @@ header>*:not(.title){flex-shrink:0}
 @media(max-height:530px){
   #objectCard{top:var(--edge);right:calc(var(--edge) + 66px);max-height:calc(100% - 94px);bottom:auto;width:min(245px,45%)}
 }
+
+/* Eye-level placement and view share the regular zoom and display controls. */
+@media(min-width:841px){.info{max-width:min(434px,calc(100% - 118px))}}
+@media(max-width:560px){.info{max-width:calc(100% - 96px)}}
+.eye-active :is(.info,.dimension,#objectCard){visibility:hidden}
+.eye-active .views:not(#eyeActions){display:none}
+#eyePad{position:absolute;inset:0;touch-action:none;cursor:crosshair;overflow:hidden;outline-offset:-3px}
+.eye-view{background:linear-gradient(#99cde9 0%,#eef7fa var(--horizon),#dce6d1 var(--horizon),#c4d7ae 100%)}
+.eye-view #eyePad{cursor:grab}
+.eye-view #eyePad:active{cursor:grabbing}
+#eyeMarker{position:absolute;pointer-events:none;border:3px solid white;background:var(--green);width:19px;height:19px;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 7px #23674d38,0 1px 6px #123d2c88}
+#eyeMarker span{position:absolute;left:50%;top:50%;height:3px;transform-origin:left center;background:white;box-shadow:0 0 0 1px var(--green)}
+#eyeMarker span:after{content:"";position:absolute;right:-2px;top:-4px;width:9px;height:9px;border:solid var(--green);border-width:3px 3px 0 0;transform:rotate(45deg)}
+#eyeStatus{position:absolute;top:var(--edge);left:var(--edge);pointer-events:none;padding:12px 15px;line-height:1.4;max-width:min(355px,calc(100% - 114px));background:#ffffffef}
+#eyeStatus strong{color:var(--green);font-size:15px}
+#eyeHint{font-size:13px;color:#465a50;margin-top:3px}
+#eyeHint.error{color:#984018}
+#eyeBack{background:var(--green);color:white}
+#eyeBack:hover{background:#174a35}
+@media(max-width:560px),(max-height:500px){
+  #eyeStatus{padding:8px 10px;max-width:calc(100% - 96px)}
+  #eyeHint{font-size:12px}
+  #eyeTitle{font-size:13px}
+}
+
+.terrain-active :is(.info,.dimension,.layers,#objectCard){visibility:hidden}
+.terrain-active .displayOptions{display:none}
+#terrainPanel{
+  position:absolute;left:var(--edge);top:var(--edge);width:min(308px,calc(100% - 104px));
+  padding:8px 15px 12px;color:#50685e;font-size:13px;line-height:1.55;
+  max-height:calc(100% - 106px);overflow:auto;touch-action:pan-y
+}
+#terrainPanel>div:first-child,#terrainScale>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#terrainPanel strong{font-size:18px;color:#213d30}
+#terrainBack{background:#edf5ef;color:var(--green);height:36px;padding:0 10px;gap:4px}
+#terrainStats{font-weight:600;color:#213d30;margin-top:5px}
+#terrainScale{font-variant-numeric:tabular-nums;margin:5px 0}
+.terrainKey{font-size:12px}
+#terrainRamp{height:9px;border-radius:6px;flex:1}
+#terrainReading:not(:empty){margin-top:8px;border-top:1px solid #dce7df;padding-top:7px;font-weight:550;color:#205b45}
+@media(max-width:560px),(max-height:500px){
+  #terrainPanel{font-size:12px;line-height:1.4;padding:6px 10px 9px}
+  #terrainPanel strong{font-size:16px}
+  #terrainBack{padding:0 6px}
+}
+
+#housePreview{margin-top:12px;padding-top:11px;border-top:1px solid #e0e6df}
+.houseActions{display:flex;gap:6px}
+#housePreview button{height:38px;font-size:13px;color:var(--green);background:#edf5ef;padding:0 10px;gap:6px}
+#houseOpen{flex:1}
+#housePreview button:hover{background:#deeee2}
+#houseStatus{margin-top:6px;line-height:1.4;font-size:12px;color:#516c5d;overflow-wrap:anywhere}
+#houseStatus.error{color:#9c4324}
+#housePreview #houseRestore{width:100%;margin-top:5px;border:1px solid #d5e5db;background:transparent}
+#housePreview #houseRestore:hover{background:#eff6f2}

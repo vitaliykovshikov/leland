@@ -11,7 +11,7 @@ const gallery = require('./gallery.cjs');
 const root = path.resolve(__dirname, '../..');
 const bundle = 'viewer3d/dist/viewer.js';
 const files = ['index.html','style.css','logo.svg','LICENSE-icons.txt','app.js','icons.js',
-  'dimensions.js','site.js','garden.js',bundle,'viewer3d/dist/LICENSES.txt'];
+  'dimensions.js','site.js','species.js','garden.js','roof.js',bundle,'viewer3d/dist/LICENSES.txt'];
 
 // Only serve the public files, even when testing from the workspace root.
 function stage(dir) {
@@ -303,9 +303,9 @@ async function surfaces(page,standalone=false) {
   assert.match(await ui.locator('#counts').textContent(),/Покриття й водойми9/);
   assert.match(await ui.locator('#counts').textContent(),/Доріжки та дороги5/);
   assert.match(await ui.locator('#counts').textContent(),/Будинки1Інші споруди й малі об’єкти17/);
-  assert.match(await ui.locator('#counts').textContent(),/Плоскі проєкції8Пропущено0Усього69/);
-  assert.match(await ui.locator('#counts').textContent(),/Дерева8Кущі10Сад і город10/);
-  assert.equal(await ui.locator('#count').textContent(),'Об’єкти · 69');
+  assert.match(await ui.locator('#counts').textContent(),/Плоскі проєкції8Пропущено0Усього116/);
+  assert.match(await ui.locator('#counts').textContent(),/Дерева32Кущі21Багаторічники5Ліани5Злаки2Сад і город10/);
+  assert.equal(await ui.locator('#count').textContent(),'Об’єкти · 116');
   for(const view of ['angle','above','home']) {
     await ui.locator('#'+view).click();
     await page.mouse.move(0,0);
@@ -315,7 +315,7 @@ async function surfaces(page,standalone=false) {
   }
   await ui.locator('#objectsOnly').click();
   assert.ok(await ui.locator('#sheetSize').isHidden());
-  assert.equal(await ui.locator('#count').textContent(),'Об’єкти · 60');
+  assert.equal(await ui.locator('#count').textContent(),'Об’єкти · 107');
   for(const view of ['angle','above']){
     await ui.locator('#'+view).click();
     await page.mouse.move(0,0);
@@ -357,7 +357,7 @@ async function surfaces(page,standalone=false) {
     assert.deepEqual(await saved(page),garden);
   }
   const errorPlan={...gallery,name:'Перетин',objects:[
-    ...gallery.objects,{...gallery.objects[0],id:'o99',points:[[10,1],[13,3],[10,3],[13,1]]}
+    ...gallery.objects,{...gallery.objects[0],id:'o'+(gallery.objects.length+1),points:[[10,1],[13,3],[10,3],[13,1]]}
   ]};
   await load(errorPlan);
   await ui.locator('#shapeWarning').waitFor();
@@ -401,6 +401,12 @@ async function main() {
       const session=await create(base+'leland/',touch);
       await require('./rotation.cjs')(session.page,session.cdp,touch);
       await require('./height.cjs').height(session.page,touch);
+      await require('./roof.cjs').roofs(session.page,touch);
+      await require('./shadows.cjs').shadows(session.page,touch);
+      await require('./ornamentals.cjs').ornamentals(session.page,touch);
+      await require('./eye-level.cjs').eyes(session.page,touch);
+      await require('./terrain.cjs').terrain(session.page,touch);
+      await require('./external-house.cjs').externalHouse(session.page,touch);
       await require('./inspection.cjs').inspection(session,touch);
       await session.page.close();
     }
@@ -439,6 +445,11 @@ async function main() {
       await objectsOnly(standalone.page,{standalone:true,touch:mobile});
       await surfaces(standalone.page,true);
       await require('./height.cjs').height(standalone.page,mobile,true);
+      await require('./roof.cjs').roofs(standalone.page,mobile,true);
+      await require('./shadows.cjs').shadows(standalone.page,mobile,true);
+      await require('./eye-level.cjs').eyes(standalone.page,mobile,true);
+      await require('./terrain.cjs').terrain(standalone.page,mobile,true);
+      await require('./external-house.cjs').externalHouse(standalone.page,mobile,true);
       await require('./inspection.cjs').inspection(standalone,mobile,true);
       await standalone.page.close();
     }
@@ -456,6 +467,7 @@ async function projects(page) {
   const before=await read(page);
   await enter(page);
   await page.click('#scene3d #grid');
+  await page.click('#scene3d #shadows');
   const {x,y,width,height}=await page.locator(canvas).boundingBox();
   await page.mouse.move(x+width/2,y+height/2);
   await page.mouse.down();
@@ -469,13 +481,16 @@ async function projects(page) {
   assert.equal(await page.locator(canvas).count(),0);
   await enter(page);
   assert.equal(await page.getAttribute('#scene3d #grid','aria-pressed'),'false');
+  assert.equal(await page.getAttribute('#scene3d #shadows','aria-pressed'),'true');
   await page.click('#project');
   await page.locator('.projectRow').filter({hasText:'Test B'}).click();
   assert.deepEqual(await read(page),before);
   const previous=await view();
-  assert.ok(previous.grid && !previous.preset);
+  assert.ok(previous.grid && !previous.preset && !previous.shadows);
   await enter(page);
   assert.equal(await page.getAttribute('#scene3d #grid','aria-pressed'),'true');
+  assert.equal(await page.getAttribute('#scene3d #shadows','aria-pressed'),'false');
+  await page.click('#scene3d #shadows');
   await page.keyboard.press('Escape');
   const next=await view();
   assert.ok(next.offset.every((v,i)=>Math.abs(v-previous.offset[i])<1e-5));

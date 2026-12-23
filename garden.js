@@ -77,14 +77,7 @@ const garden = (() => {
     return pattern('woodland',10,9,rect(0,0,10,9,'#477245')+tile);
   }
   // Types share the editable diameter and geometry of an ordinary tree or shrub.
-  const species={
-    apple:{name:'Яблуня',kind:'tree',diameter:4},
-    cherry:{name:'Вишня',kind:'tree',diameter:3},
-    birch:{name:'Береза',kind:'tree',diameter:5},
-    spruce:{name:'Ялина',kind:'tree',diameter:3.6},
-    currant:{name:'Смородина',kind:'shrub',diameter:1.4},
-    lavender:{name:'Лаванда',kind:'shrub',diameter:.8}
-  };
+  const species=plantSpecies;
   function speciesSymbols(){
     const spin=(count,angle,draw)=>range(count,i=>
       `<g transform="rotate(${round(angle+360*i/count)})">${draw(i)}</g>`);
@@ -93,7 +86,80 @@ const garden = (() => {
       return `<g transform="rotate(${round(i*137.51)}) translate(0 ${round(-r)})">${draw(i)}</g>`;
     });
     const blossom=spin(5,0,()=>circle(0,-.076,.065,'#ffe2ee',outline('#de94ac',.012)))+circle(0,0,.036,'#e7ac43');
+    const bloom=(petals,r,color,center)=>spin(petals,0,i=>
+      `<ellipse cy="-${r*.57}" rx="${r*.34}" ry="${r*.51}" fill="${color}" stroke="#59313d" stroke-opacity=".18" stroke-width=".012" opacity="${i%2?.88:1}"/>`)+circle(0,0,r*.32,center);
+    const foliage=(dark,light)=>spin(11,0,i=>
+      path('M0 0Q-.45 -.46 0 -.98Q.46 -.46 0 0',i%2?dark:light,outline(dark,.027))+
+      line('M0 -.1V-.86',dark,.025));
+    const cluster=(light,dark)=>spin(6,0,i=>circle(0,-.104,.094,i%2?light:dark,outline(dark,.009)))+
+      circle(0,0,.115,light);
+    const berries=(color,count=6)=>range(count,i=>{
+      const a=i*2.4,r=.047*Math.sqrt(i),x=r*Math.cos(a),y=r*Math.sin(a);
+      return circle(x,y,.052,color,outline('#462c35',.009))+circle(x-.012,y-.016,.014,'#ffffff99');
+    });
+    const fruit=(key,i)=>{
+      if(key==='sweetCherry')return line('M-.07 .03L0 -.12L.07 .03','#6a491d',.022)+
+        circle(-.065,.043,.069,'#a31e35')+circle(.065,.034,.069,'#e13140');
+      if(key==='pear')return path('M0 -.14C-.065 -.14 -.045 -.07 -.1 .03A.112 .112 0 1 0 .1 .03C.05 -.06 .06 -.14 0 -.14','#e8ce49',outline('#867f26',.014));
+      if(key==='magnolia')return bloom(9,.2,'#ffeff3','#d89259');
+      const c={apple:'#da462d',plum:'#684497',peach:'#ff9d52'}[key];
+      return circle(0,0,.106,c,outline('#573649',.014))+circle(-.03,-.038,.032,'#ffffff77')+
+        line('M0 -.07Q.07 -.17 .13 -.1','#486826',.031);
+    };
+    const grass=(plumes,c)=>spin(33,9,i=>{
+      const r=.67+(i*3%10)*.03;
+      return line(`M0 0Q-.31 -.55 0 -${r}`,i%3?'#7c973d':'#b0bf59',.042);
+    })+spin(plumes,5,i=>line('M0 0Q.14 -.46 0 -.72','#78672f',.026)+
+      `<ellipse cy="-.72" rx="${plumes===8?.065:.097}" ry=".218" fill="${c}" stroke="#907749" stroke-width=".012"/>`);
     const symbols={
+      grape:use('bush1',0,0,.92)+scatter(8,()=>berries('#503069',9)),
+      actinidia:foliage('#315d36','#78a74e')+scatter(12,()=>circle(0,0,.097,'#b6c368',outline('#72843d',.024))),
+      wisteria:use('bush0',0,0,.91)+scatter(10,()=>cluster('#c299e7','#8053bc')),
+      wisteriaSmall:foliage('#31713f','#80aa59')+scatter(5,()=>cluster('#d4acf4','#9461cc')),
+      veitchii:foliage('#903731','#e0663e')+scatter(8,()=>path('M0 .16L-.16 -.07L-.06 -.03L0 -.19L.07 -.03L.16 -.07Z','#be3535',outline('#8f2c24',.014))),
+      elder:use('bush3',0,0,.97)+scatter(9,()=>berries('#322435',9)),
+      viburnum:use('bush1',0,0,.96)+scatter(12,()=>berries('#dc2635')),
+      hazel:use('bush2',0,0,.98)+scatter(8,()=>circle(-.065,0,.086,'#ad7a3f',outline('#6e4d25',.018))+circle(.06,.035,.086,'#d5a76a',outline('#83653c',.018))),
+      cotoneaster:spin(9,3,i=>line('M0 0L0 -.92','#714f30',.031)+range(7,j=>
+        circle(j%2?.075:-.075,-.27-j*.103,.107,i%2?'#326a42':'#558641')+
+        circle(0,-.22-j*.1,.041,'#ee4636'))),
+      pyracantha:use('bush2',0,0,.97)+scatter(15,()=>berries('#ff8420')),
+      miscanthus:grass(8,'#eee2c1'),pennisetum:grass(6,'#c79d66'),
+      periwinkle:foliage('#245638','#4a8861')+scatter(9,()=>bloom(5,.164,'#827af2','#f5f3de')),
+      conica:range(4,i=>`<g transform="scale(${1-i*.21}) rotate(${i*20})">`+
+        foliage(['#2b593e','#3b7751','#4e9757','#72a75f'][i],['#3c7b52','#559456','#75af61','#a8ce78'][i])+'</g>'),
+      larch:spin(13,1,i=>line('M0 0L0 -.92','#69572d',.024)+range(8,j=>circle(j%2?.046:-.046,-.13-j*.103,.107,
+        ['#539144','#a2c257','#75a734'][(i+j)%3]))),
+      rowan:use('tree2',0,0,.94)+scatter(13,()=>range(9,i=>{
+        const r=.046*Math.sqrt(i),x=r*Math.cos(i*2.4),y=r*Math.sin(i*2.4);
+        return circle(x,y,.046,i%2?'#f5732c':'#d94323',outline('#93301d',.01))+circle(x-.012,y-.015,.011,'#ffd391');
+      })),
+      thuja:range(3,j=>`<g transform="rotate(${j*17}) scale(${1-.28*j})">`+
+        spin(10,0,i=>path('M0 0L-.2 -.6L-.1 -.53L-.12 -.83L-.05 -.76L0 -1L.16 -.66L.1 -.7L.2 -.43Z',
+          ['#185937','#298555','#60af56'][j],outline('#195f36',.022))+
+          line('M0 -.1V-.83M0 -.55L-.105 -.67','#99ce6a',.024))+'</g>'),
+      juniper:spin(10,7,i=>`<g transform="scale(${i%2?.86:1})">`+
+        line('M0 0Q-.07 -.6 .1 -.93','#295963',.065)+
+        range(6,j=>`<g transform="translate(${j*j*.003} ${-.15-j*.116}) rotate(${j%2?-32:38})">`+
+          path('M0 .05Q-.18 -.05 0 -.25Q.19 -.03 0 .05',i%2?'#508687':'#74a699',outline('#335f63',.018))+'</g>')+'</g>'),
+      lilac:use('bush2',0,0,.99)+scatter(10,()=>cluster('#d6acec','#ad6bc7')+
+        circle(0,-.22,.092,'#eccdf6')),
+      hydrangea:use('bush1',0,0,.98)+scatter(8,()=>cluster('#f5f8d3','#d0e584')+
+        spin(5,0,()=>circle(0,-.073,.056,'#fffdf2'))),
+      cinquefoil:use('bush0',0,0,.97)+scatter(13,()=>bloom(5,.151,'#ffe153','#d88a16')),
+      ninebark:foliage('#65364a','#97415c')+scatter(14,i=>circle(0,0,.19,i%2?'#883650':'#ab5760'))+
+        scatter(6,()=>bloom(6,.138,'#f9e0db','#efba99')),
+      dogwood:foliage('#50823b','#a2be5a')+spin(7,0,()=>line('M0 0Q-.1 -.36 0 -.73M0 -.4L.16 -.57','#b7473a',.037))+
+        scatter(8,()=>bloom(5,.115,'#f1f5e4','#d9d985')),
+      hosta:range(2,j=>`<g transform="rotate(${j*20}) scale(${1-j*.44})">`+
+        spin(7,8,i=>path('M0 -.1C-.42 -.08 -.4 -.65 0 -.99C.41 -.65 .44 -.08 0 -.1',
+          i%2?'#559681':'#448572',outline('#cedd92',.047))+
+          line('M0 -.15V-.88M0 -.18Q-.33 -.44 0 -.76M0 -.18Q.33 -.44 0 -.76','#a0ca94',.025))+'</g>'),
+      peony:foliage('#35643c','#5e984b')+scatter(5,()=>bloom(10,.25,'#f086a4','#e14570')+
+        bloom(7,.159,'#ffb0bc','#e05c88')+bloom(5,.086,'#f8769b','#ffd178')),
+      iris:spin(21,1,i=>path('M0 0Q-.18 -.6 .09 -.99Q.06 -.56 0 0',i%2?'#41785d':'#8db45e'))+
+        scatter(5,()=>bloom(3,.23,'#5943ac','#eeeaff')+'<g transform="rotate(60)">'+bloom(3,.16,'#a187ee','#ffd653')+'</g>'),
+      echinacea:foliage('#477047','#82a44b')+scatter(6,()=>bloom(11,.217,'#ec78a4','#843e1d')+circle(0,-.015,.047,'#e8842f')),
       apple:use('tree1',0,0,.95)+scatter(14,i=>circle(0,.018,.083,'#5b492c','opacity=".55"')+
         circle(0,0,.074,i%3?'#d44230':'#ee702c',outline('#96302d',.012))+circle(-.024,-.028,.018,'#ffd5ae')),
       cherry:use('tree0',0,0,.94)+scatter(19,()=>blossom),
@@ -113,6 +179,18 @@ const garden = (() => {
           range(4,j=>circle(j%2?.02:-.02,-r+j*.072,.067,i%2?'#7353a3':'#a57acc',outline('#604584',.009)));
       })+circle(0,0,.105,'#bed0a9')
     };
+    for(const key of ['sweetCherry','plum','peach','pear','magnolia']){
+      symbols[key]=use('tree'+(key==='plum'?2:1),0,0,.94)+scatter(key==='magnolia'?12:10,i=>fruit(key,i));
+    }
+    for(const [key,v] of Object.entries(species)){
+      if(!v.base||key===v.base)continue;
+      if(key.endsWith('Old')){
+        symbols[key]=use('tree2',0,0,.99)+spin(7,9,()=>line('M0 0Q-.15 -.3 0 -.74M-.05 -.38L.19 -.51','#88613f',.04))+
+          scatter(13,i=>fruit(v.base,i));
+      }else if(['apple','plum','peach','pear','sweetCherry','magnolia'].includes(v.base)){
+        symbols[key]=use('tree0',0,0,.91)+scatter(5,i=>fruit(v.base,i));
+      }else symbols[key]=use('species-'+v.base,0,0,.96,16);
+    }
     return Object.entries(symbols).map(([key,art])=>`<g id="species-${key}">${art}</g>`).join('');
   }
   function definitions(){
@@ -128,15 +206,24 @@ const garden = (() => {
       `<g id="seat">${rect(-.26,-.25,.52,.5,'#765330',.09)}${rect(-.24,-.28,.48,.47,'#fff9e8',.08)}${rect(-.26,-.31,.52,.09,'#e7d7bb',.04,outline('#9f835c',.02))}</g>`+
       `<g id="veg">${range(8,i=>`<ellipse cx=".105" cy="0" rx=".13" ry=".062" transform="rotate(${i*45})" fill="${i%2?'#648344':'#80ab4a'}" stroke="#426032" stroke-width=".012"/>`)}${circle(0,0,.09,'#b4cc74')}</g>`;
   }
-  function house(){
+  function house(type){
     const face=(d,c)=>path(d,c)+path(d,'url(#tile)','opacity=".34"')+path(d,'none',outline('#834832',.075))+path(d,'none',outline('#efad81',.029));
-    return rect(.2,.27,11.26,8.2,'#384022',.08,'opacity=".19"')+
-      rect(-.01,-.01,11.02,8.02,'#f9e5ca',.05,outline('#674b34',.07))+
+    const base=rect(.2,.27,11.26,8.2,'#384022',.08,'opacity=".19"')+
+      rect(-.01,-.01,11.02,8.02,'#f9e5ca',.05,outline('#674b34',.07));
+    if(type==='flat')return base+rect(.12,.12,10.76,7.76,'#cc8261',0,outline('#944e38',.12))+
+      rect(.38,.38,10.24,7.24,'#df9a73',0,outline('#f8c7a3',.09));
+    if(type==='shed')return base+face('M.12 .12H10.88V7.88H.12Z','#d98159')+
+      line('M.14 .22H10.86','#f9c59a',.17)+line('M.14 7.78H10.86','#924b35',.17);
+    if(type==='gable')return base+face('M.12 .12H10.88V4H.12Z','#e8a07a')+
+      face('M.12 4H10.88V7.88H.12Z','#cf7451')+line('M.12 4H10.88','#9f5138',.13);
+    const hip=base+
       face('M.12 .12H10.88L7 4H4Z','#e8a07a')+
       face('M.12 .12L4 4L.12 7.88Z','#d98159')+
       face('M10.88 .12L7 4L10.88 7.88Z','#b96344')+
       face('M.12 7.88L4 4H7L10.88 7.88Z','#cf7451')+
-      line('M4 4H7','#9f5138',.17)+line('M4 3.96H7','#f5ab7e',.07)+
+      line('M4 4H7','#9f5138',.17)+line('M4 3.96H7','#f5ab7e',.07);
+    if(type==='hip')return hip;
+    return hip+
       face('M3.94 7.9L5.92 5.36L5.92 7.9Z','#df8963')+
       face('M7.9 7.9L5.92 5.36L5.92 7.9Z','#b95c42')+
       rect(8.25,1.37,.73,.98,'#623c2b',0,'opacity=".35"')+rect(8.05,1.18,.67,.88,'#fff1da',0,outline('#734e38',.05))+rect(8.19,1.32,.39,.6,'#674a3b')+
@@ -299,9 +386,9 @@ const garden = (() => {
     return out;
   }
   const shapes={house,deck,pool,parking,beds,borderPlants};
-  function symbol(kind){
+  function symbol(kind,roofType){
     if(kind==='tree')return range(4,i=>use('tree'+i,1,1));
-    return shapes[kind]();
+    return shapes[kind](roofType);
   }
   return { definitions, species, beds, fountain, well, manhole, firePit, outdoor, symbol, use, rect, path, line, range };
 })();

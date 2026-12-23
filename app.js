@@ -85,6 +85,7 @@ function validate(data){
   if(data.heights&&(!Array.isArray(data.heights)||!data.heights.every(p=>Array.isArray(p)&&p.length===3&&p.every(validNum))))throw Error();
   for(const o of data.objects){
     if(o.heightM!==undefined&&(!supportsHeight(o)||!validHeight(o.heightM)))throw Error();
+    if(!houseRoof.valid(o))throw Error();
     if(o.rotation!=null&&(!Number.isFinite(o.rotation)||o.rotation<0||o.rotation>=360))throw Error();
     if(o.photoUrl!=null&&!photoLink(o.photoUrl))delete o.photoUrl;
     if(o.kind==='vine'&&(!Number.isInteger(o.count)||o.count<2||o.count>500))throw Error();
@@ -258,7 +259,8 @@ const shape=o=>o.kind==='line'?strokePath(o):o.points?pointsPath(o.points,!openL
 const {rect,path,line,use}=garden;
 const measure=document.createElement('canvas').getContext('2d');
 function materialDefs(){
-  $('materials').innerHTML=garden.definitions()+['house','parking','pool','deck','beds','borderPlants'].map(k=>`<g id="sym-${k}">${garden.symbol(k)}</g>`).join('');
+  $('materials').innerHTML=garden.definitions()+['house','parking','pool','deck','beds','borderPlants'].map(k=>`<g id="sym-${k}">${garden.symbol(k)}</g>`).join('')+
+    Object.keys(houseRoof.types).map(type=>`<g id="sym-house-${type}">${garden.symbol('house',type)}</g>`).join('');
 }
 function roadArt(points,width,markings=true,color='#919ba1'){
   const d=pointsPath(points,false);
@@ -324,7 +326,13 @@ function baseArtwork(o){
   const [, , , ,width,height]=settings[kind];
   if(o.species)return use('species-'+o.species,x+w/2,y+h/2,w/2);
   if(Object.hasOwn(siteKinds,kind))return siteSymbol(o);
-  if(kind==='house'&&o.vertical)return `<use href="#sym-house" transform="translate(${x+w} ${y}) rotate(90) scale(${h/11} ${w/8})"/>`;
+  if(kind==='house'){
+    const roof=houseRoof.profile(o);
+    const symbol=roof?'sym-house-'+roof.type:'sym-house';
+    const transform=o.vertical?`translate(${x+w} ${y}) rotate(90) scale(${h/11} ${w/8})`:
+      `translate(${x} ${y}) scale(${w/11} ${h/8})`;
+    return `<use href="#${symbol}" transform="${transform}"/>`;
+  }
   if(kind==='beds'&&color)return `<g transform="translate(${x} ${y}) scale(${w/width} ${h/height})">${garden.beds(art=>tintArtwork(art,color))}</g>`;
   if(roundStructure(o))return `<g transform="translate(${x+w/2} ${y+h/2}) scale(${w})">${garden[kind](color)}</g>`;
   if(Object.hasOwn(garden.outdoor,kind))return `<g transform="translate(${x} ${y}) scale(${w/width} ${h/height})">${garden.outdoor[kind](color)}</g>`;
@@ -938,12 +946,23 @@ function preview(id,e){
 const field=(caption,key,value,type='text',attrs='')=>`<label class="field">${caption}<input name="${key}" type="${type}" value="${esc(value)}" ${attrs}></label>`;
 const numberField=(caption,key,value,min=.1)=>field(caption,key,Number(value.toFixed(4)),'number',`min="${min}" max="1000" step="0.0001" required`);
 const metric=(label,value)=>`<div class="metric"><span>${label}</span><b>${value}</b></div>`;
+function plantGuide(v){
+  if(!v?.latin)return '';
+  return `<div class="plantGuide"><i>${esc(v.latin)}</i>
+    <strong>${v.light} · ${v.soil.toLowerCase()}</strong>
+    <span>Орієнтовно ${diameterText(v.diameter)} · висота ${metres(v.height)}</span>
+    ${v.tip}</div>`;
+}
 function speciesPicker(o){
-  const choices=Object.entries(garden.species).filter(([,v])=>v.kind===o.kind);
+  const current=garden.species[o.species];
+  const choices=Object.entries(garden.species).filter(([key,v])=>v.kind===o.kind&&(!v.base||v.base===key));
+  const sizes=current?.base?Object.entries(garden.species).filter(([,v])=>v.base===current.base):[];
   return `<label class="field">Вид рослини<select name="species">
     <option value="">${settings[o.kind][0]} без уточнення</option>
-    ${choices.map(([key,v])=>`<option value="${key}" ${key===o.species?'selected':''}>${v.name}</option>`).join('')}
-  </select></label>`;
+    ${choices.map(([key,v])=>`<option value="${key}" ${key===(current?.base||o.species)?'selected':''}>${v.name}</option>`).join('')}
+  </select></label>`+(sizes.length?`<label class="field">Розмір дерева<select name="treeSize">
+    ${sizes.map(([key,v])=>`<option value="${key}" ${key===o.species?'selected':''}>${v.stage} · ${diameterText(v.diameter)} · висота ${metres(v.height)}</option>`).join('')}
+  </select></label><p class="sizeHint">Вибір розміру оновить діаметр і висоту зі збереженням центру.</p>`:'');
 }
 function colorPicker(o){
   const current=o.color?.toLowerCase();
@@ -994,6 +1013,41 @@ function savePhoto(o,value){
   record(before);list();
   $('details').querySelector('.titleRow').firstElementChild.outerHTML=itemBadge(o);
 }
+function roofControls(o){
+  const type=o.roofType??'gable';
+  return `<div class="roofControls">
+    <label class="field">Форма даху<select name="roofType">
+      ${Object.entries(houseRoof.types).map(([key,title])=>
+        `<option value="${key}" ${type===key?'selected':''}>${title}</option>`).join('')}
+    </select></label>
+    ${type==='flat'?'':field(type==='shed'?'Перепад висот, м':'Підйом гребеня, м','roofRiseM',o.roofRiseM??'','number',
+      'min="0" step="any" inputmode="decimal" aria-describedby="roofInfo roofError"')}
+    <p id="roofError" role="alert" hidden></p>
+    <div id="roofInfo" aria-live="polite"></div>
+    <button data-action="reset-roof" ${houseRoof.profile(o)?'':'hidden'}>Відновити типовий дах</button>
+  </div>`;
+}
+function syncRoof(o){
+  if(o.kind!=='house'||!$('roofInfo'))return;
+  const roof=houseRoof.profile(o);
+  $('details').querySelector('[name=heightM]').placeholder='Умовна · '+num(houseRoof.defaultHeight);
+  const input=$('details').querySelector('[name=roofRiseM]');
+  if(input)input.placeholder=roof?'Авто · '+num(roof.rise):'За моделлю';
+  $('heightHint').textContent=roof?'Загальна висота будинку разом із дахом.':'Від землі до найвищої точки, включно з димарем.';
+  if(!roof){
+    $('roofInfo').textContent='Введіть підйом від карниза до гребеня або залиште поле порожнім для типової моделі.';
+    return;
+  }
+  const {type,height,rise,eaves}=roof;
+  const y=6+rise/height*36;
+  const line=type==='hip'?'L18 6H38':type==='shed'?'L53 6':type==='flat'?'':'L28 6';
+  const end=type==='shed'?6:y;
+  $('roofInfo').innerHTML=`<svg viewBox="0 0 56 46" aria-hidden="true">
+    <path d="M7 ${y}H49V42H7Z" fill="#fafffc" stroke="#96b9aa"/>
+    <path d="M3 ${y}${line}L53 ${end}V${y}Z" fill="#c7e6d8" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/>
+    <path d="M3 ${y}H53" stroke="currentColor" stroke-dasharray="2 2"/>
+    </svg><span>Висота карниза<b>${metres(eaves)}</b></span>`;
+}
 function details(){
   const o=byId(selected),el=$('details');
   const panel=$('openPanel');
@@ -1005,8 +1059,9 @@ function details(){
   let html=`<div class="panelHead"><button data-action="back" title="До списку">${icon('ArrowLeft')}</button><h2>${edit?'Властивості':'Про об’єкт'}</h2><button data-action="close" title="Закрити">${icon('X')}</button></div>`;
   if(sitePlan())html+='<button class="outlined" data-action="focus">'+icon('Maximize')+'Наблизити об’єкт</button>';
   if(edit&&(o.points||editingShape(o)))html+='<button class="outlined" data-action="shape">'+icon('Waypoints')+'Змінити форму на плані</button>';
-  html+=`<div class="titleRow">${itemBadge(o)}<h3>${esc(edit?settings[o.kind][0]:o.name)}</h3></div>`;
-  html+=`<div id="objectMetrics" data-object="${o.id}">${objectMetrics(o)}</div>`;
+  const species=garden.species[o.species];
+  html+=`<div class="titleRow">${itemBadge(o)}<h3>${esc(edit?(species?.name||settings[o.kind][0]):o.name)}</h3></div>`;
+  html+=`<div id="objectMetrics" data-object="${o.id}">${objectMetrics(o)}</div>`+plantGuide(species);
   if(!edit){
     html+=`<p class="note">${esc(o.note)}</p>${photoControls()}<button class="outlined" data-action="edit">${icon('Pencil')}Редагувати</button>`;
   }else{
@@ -1017,6 +1072,7 @@ function details(){
         '<p id="heightError" role="alert" hidden>Висота має бути більшою за нуль.</p>'+
         `<p id="heightHint">Від землі до найвищої точки${o.kind==='house'?', включно з димарем':''}. Очистьте поле, щоб повернути умовну висоту.</p>`;
     }
+    if(o.kind==='house')html+=roofControls(o);
     html+=`<div class="turnControls">
       ${field('Кут повороту, °','rotation',o.rotation||0,'number','required step="any"')}
       <button class="outlined" data-turn="-90" title="Повернути ліворуч на 90°" aria-label="Повернути ліворуч на 90°">−90°</button>
@@ -1057,6 +1113,7 @@ function details(){
     html+='<div class="buttonRow"><button class="primary wide" data-action="done">Готово</button></div>';
   }
   el.innerHTML=html;
+  syncRoof(o);
   syncPhoto(o.photoUrl||'');
 }
 function move(o,dx,dy){
@@ -1071,20 +1128,37 @@ function sizeText(o){
 }
 // Preview a numeric change without committing partial keyboard input to history.
 function applyField(o,key,value){
-  if(key==='heightM'){
+  if(key==='roofType'){
+    o.roofType=value;
+    if(value==='flat')delete o.roofRiseM;
+    return houseRoof.valid(o);
+  }
+  if(key==='heightM'||key==='roofRiseM'){
     if(!supportsHeight(o))return false;
-    if(value===undefined)delete o.heightM;
-    else if(validHeight(value))o.heightM=value;
+    if(value===undefined)delete o[key];
+    else if(validHeight(value))o[key]=value;
     else return false;
-    return true;
+    return houseRoof.valid(o);
   }
   if(key==='rotation')return setRotation(o,value);
   if(o.kind==='line'&&key==='smooth'&&value&&o.points.length===2)o.points.splice(1,0,midpoint(...o.points));
   if(key==='color'){setObjectColor(o,value);return true}
-  if(key==='species'){
-    const previous=garden.species[o.species]?.name||settings[o.kind][0];
+  if(key==='species'||key==='treeSize'){
+    const from=garden.species[o.species];
+    if(key==='species'&&from?.base&&garden.species[value]?.base){
+      const sameStage=value+o.species.slice(from.base.length);
+      if(garden.species[sameStage])value=sameStage;
+      if(o.w===from.diameter)Object.assign(o,circleBounds(circleCenter(o),garden.species[value].diameter));
+    }
+    const next=garden.species[value];
+    if(key==='treeSize'){
+      if(!next?.base||next.base!==garden.species[o.species]?.base)return false;
+      Object.assign(o,circleBounds(circleCenter(o),next.diameter));
+      delete o.heightM;
+    }
+    const previous=from?.name||settings[o.kind][0];
     if(value)o.species=value;else delete o.species;
-    if(o.name===previous)o.name=garden.species[value]?.name||settings[o.kind][0];
+    if(o.name===previous)o.name=next?.name||settings[o.kind][0];
     return true;
   }
   if(/^[xy]\d+$/.test(key)){
@@ -1127,12 +1201,25 @@ $('details').oninput=e=>{
   const input=e.target,o=byId(selected);
   if(input.name==='photoUrl')return syncPhoto(input.value);
   if(input.type!=='number'||!o)return;
-  if(input.name==='heightM'){
+  if(input.name==='heightM'||input.name==='roofRiseM'){
+    const rise=input.name==='roofRiseM';
+    const error=$(rise?'roofError':'heightError');
+    if(o.kind==='house')$(rise?'heightError':'roofError').hidden=true;
+    const next={...o};
+    const value=input.value===''?undefined:input.valueAsNumber;
     // An incomplete number can also have an empty value. Never treat it as a reset.
-    const invalid=input.validity.badInput||input.value!==''&&!validHeight(input.valueAsNumber);
-    $('heightError').hidden=!invalid;
-    input.setCustomValidity(invalid?$('heightError').textContent:'');
-    input.setAttribute('aria-invalid',String(invalid));
+    let message='';
+    if(input.validity.badInput||value!==undefined&&!validHeight(value)){
+      message=rise?'Підйом має бути більшим за нуль.':'Висота має бути більшою за нуль.';
+    }else if(!applyField(next,input.name,value)){
+      message=rise?'Підйом має бути меншим за висоту будинку ('+metres(o.heightM??houseRoof.defaultHeight)+').':
+        'Висота будинку має перевищувати підйом даху ('+metres(o.roofRiseM)+').';
+    }
+    error.textContent=message;
+    error.hidden=!message;
+    input.setCustomValidity(message);
+    input.setAttribute('aria-invalid',String(!!message));
+    syncRoof(message?o:next);
     return;
   }
   if(!input.validity.valid){resetPreview();return}
@@ -1149,14 +1236,15 @@ $('details').onchange=e=>{
   const input=e.target,key=input.name,o=byId(selected);
   if(!o||!key)return;
   if(key==='photoUrl')return savePhoto(o,input.value);
-  const value=key==='heightM'&&input.value===''?undefined:
+  const elevation=key==='heightM'||key==='roofRiseM';
+  const value=elevation&&input.value===''?undefined:
     input.type==='number'?input.valueAsNumber:input.type==='checkbox'?input.checked:input.value;
   const valid=input.validity.valid&&(key!=='name'||input.value.trim());
-  if(!valid&&key==='heightM'){
-    input.value=o.heightM??'';
+  if(!valid&&elevation){
+    input.value=o[key]??'';
     input.setCustomValidity('');
     input.removeAttribute('aria-invalid');
-    $('heightError').hidden=false;
+    syncRoof(o);
     return;
   }
   if(!valid){resetPreview();details();toast('Перевірте значення поля');return}
@@ -1166,7 +1254,11 @@ $('details').onchange=e=>{
   record(before);redrawObject(o);list();
   if(key==='rotation')input.value=o.rotation||0;
   if(input.type==='number')input.dataset.initial=input.value;
-  if(key==='paved'||key==='species'||key==='color'||key==='smooth'&&o.kind==='line')details();
+  if(elevation&&o.kind==='house'){
+    syncRoof(o);
+    $('details').querySelector('[data-action=reset-roof]').hidden=!houseRoof.profile(o);
+  }
+  if(key==='roofType'||key==='paved'||key==='species'||key==='treeSize'||key==='color'||key==='smooth'&&o.kind==='line')details();
 };
 $('details').addEventListener('focusout',resetPreview);
 function removeSelected(){
@@ -1196,6 +1288,11 @@ $('details').onclick=e=>{
     return;
   }
   switch(e.target.closest('button')?.dataset.action){
+    case 'reset-roof':{
+      const o=byId(selected);
+      if(o?.kind==='house'&&edit)change(()=>{delete o.roofType;delete o.roofRiseM});
+      break;
+    }
     case 'remove-photo':savePhoto(byId(selected),'');break;
     case 'shape':hidePanel(true);break;
     case 'walk-points':{
@@ -1657,12 +1754,20 @@ document.addEventListener('pointerdown',e=>{
 // The library offers presets and drawing tools. The sidebar groups placed objects.
 const preset=kind=>({kind,title:settings[kind][0],tool:'put:'+kind});
 const drawing=(kind,title=settings[kind][0],mode)=>({kind,title,tool:kind,mode});
+const speciesItems=Object.entries(garden.species).map(([species,v])=>({
+  species,kind:v.kind,title:v.name,tool:'put:'+species,
+  section:v.section||(v.perennial?'Багаторічники':v.latin?'Кущі':'')
+}));
+const plantSections=(...names)=>names.flatMap(name=>speciesItems.filter(item=>item.section===name));
 const catalog=[
   {title:'Споруди',symbol:'house',items:['house','deck','entry','stairs','base','shed','carport','carportShed'].map(preset)},
-  {title:'Рослини',symbol:'tree',items:[
-    ...Object.entries(garden.species).map(([species,v])=>({species,kind:v.kind,title:v.name,tool:'put:'+species})),
-    ...['tree','shrub','forest','orchard'].map(preset)
+  {title:'Дерева',symbol:'tree',items:[
+    ...plantSections('Плодові дерева','Листяні дерева','Хвойні дерева'),
+    ...['tree','forest','orchard'].map(key=>({...preset(key),section:'Інші насадження'}))
   ]},
+  {title:'Кущі та ягоди',symbol:'shrub',items:[preset('shrub'),...plantSections('Кущі та горіхи','Кущі')]},
+  {title:'Декоративні рослини',symbol:'flower',items:plantSections('Багаторічники','Злаки')},
+  {title:'Ліани',symbol:'vine',items:plantSections('Ліани')},
   {title:'Сад і город',symbol:'beds',items:['flower','beds','raised','greenhouse','vine','compost'].map(preset)},
   {title:'Відпочинок і декор',symbol:'pergola',items:['pergola','gazebo','firePit','grill','birdFeeder'].map(preset)},
   {title:'Вода й комунікації',symbol:'pool',items:['pond','dugout','pool','fountain','well','manhole','septic'].map(preset)},
@@ -1679,6 +1784,12 @@ function catalogItem(item,group,index){
   const {kind,title,species,mode}=item;
   const graphic=mode==='smooth'?icon('Curve'):mode==='broken'?icon('Waypoints'):icon(settings[kind][1]);
   const preview=species?speciesIcon(species):graphic;
+  const v=garden.species[species];
+  if(v?.base)return `<button class="catalogItem treeStage" data-group="${group}" data-item="${index}" aria-label="${esc(v.baseName+' · '+v.stage)}">
+    <b>${v.stage}</b><span>${diameterText(v.diameter)}</span><span>↕ ${metres(v.height)}</span></button>`;
+  if(v?.latin)return `<button class="catalogItem ornamental" data-group="${group}" data-item="${index}">
+    ${preview}<span><b>${esc(title)}</b><span>${v.light} · ${v.soil.toLowerCase()}</span>
+    <span>${diameterText(v.diameter)} · висота ${metres(v.height)}</span></span></button>`;
   const diameter=species?'<small>'+diameterText(garden.species[species].diameter)+'</small>':'';
   return `<button class="catalogItem" data-group="${group}" data-item="${index}">${preview}<span>${esc(title)}</span>${diameter}</button>`;
 }
@@ -1693,18 +1804,37 @@ function insertMenu(button){
   if(!openPopup(button,html,true))return;
   const search=$('catalogSearch'),results=$('catalogItems'),back=$('catalogBack');
   let active=null;
+  const normalize=s=>s.toLowerCase().replace(/[’ʼ‘'«»()]/g,'').replaceAll('ґ','г')
+    .replace(/яблон[яю]|яблуню/g,'яблуня').replace(/молод[аеиуі]|мал[аеиуі]/g,'мал')
+    .replace(/стар[аеиуі]/g,'стар').replace(/доросл[аеиуі]/g,'доросл');
   function show(){
-    const query=search.value.trim().toLowerCase();
+    const query=normalize(search.value.trim());
     const root=active===null&&!query;
     back.hidden=root;
     $('catalogTitle').textContent=query?'Результати пошуку':root?'Бібліотека елементів':catalog[active].title;
     results.innerHTML=catalog.map(({title,symbol,items},i)=>{
       if(root)return `<button class="catalogGroup" data-group="${i}">${badge(symbol)}<span>${title}</span><small>${items.length}</small>${icon('ChevronDown')}</button>`;
       if(!query&&active!==i)return '';
-      const matches=items.map((item,j)=>{
-        const terms=[title,item.title,settings[item.kind][0]];
-        return !query||terms.some(term=>term.toLowerCase().includes(query))?catalogItem(item,i,j):'';
-      }).join('');
+      let section='',tree=null,matches='';
+      for(const [j,item] of items.entries()){
+        const v=garden.species[item.species];
+        const terms=[title,item.title,item.section,v?.perennial?'квіти':settings[item.kind][0]];
+        if(v)terms.push('рослини',v.latin,v.alias,v.light,v.soil,v.tip,v.stage);
+        if(query==='тінь'&&v?.light&&!v.light.toLowerCase().split(' ').includes(query))continue;
+        const haystack=normalize(terms.join(' '));
+        if(query&&!query.split(/\s+/).every(word=>haystack.includes(word)))continue;
+        if(tree&&tree!==v?.base){matches+='</div></div>';tree=null}
+        if(!query&&item.section&&section!==item.section){
+          section=item.section;
+          matches+='<h3>'+section+'</h3>';
+        }
+        if(v?.base&&!tree){
+          tree=v.base;
+          matches+=`<div class="treeRow"><div>${speciesIcon(tree)}<span><b>${esc(v.baseName)}</b>${v.light} · ${v.soil.toLowerCase()}</span></div><div>`;
+        }
+        matches+=catalogItem(item,i,j);
+      }
+      if(tree)matches+='</div></div>';
       return matches&&query?'<h3>'+title+'</h3>'+matches:matches;
     }).join('')||'<p class="empty">Нічого не знайдено</p>';
     results.scrollTop=0;
@@ -1862,9 +1992,15 @@ $('help').onclick=()=>showForm('Як працювати з планом',`
   <p><b>Поворот.</b> У режимі редагування виберіть об’єкт і потягніть за круглу стрілку. Утримуйте Shift для кроку 15°. У властивостях можна ввести точний кут або повернути об’єкт на 90° в обидва боки. Додатний кут відраховується за годинниковою стрілкою.</p>
   ${viewerSrc?`
   <p><b>Висота в 3D.</b> У властивостях будинку, дерева або куща введіть висоту в метрах від землі до найвищої точки моделі. Залиште поле порожнім для умовної висоти. Розміри на плані зберігаються.</p>
+  <p><b>Дах будинку.</b> Виберіть форму даху. Підйом від карниза до гребеня входить до загальної висоти будинку. Для односхилого даху вкажіть перепад між краями, для плоского підйом дорівнює нулю.</p>
   <p><b>План і 3D.</b> У режимі «Перегляд» натисніть «3D», щоб оглянути поточний проєкт. Обертайте макет одним пальцем або лівою кнопкою миші. Змінюйте масштаб двома пальцями або коліщатком, пересувайте вид двома пальцями або правою кнопкою. Кнопка «Уся ділянка» або клавіша 0 повертає початковий ракурс. Натисніть компас, щоб спрямувати північ угору.</p>
   <p>До перезавантаження сторінки редактор пам’ятає ракурс, масштаб і стан сітки 3D окремо для кожного проєкту.</p>
   <p>У 3D натисніть на елемент або знайдіть його за назвою в меню «Об’єкти». У картці можна відкрити фото або перейти до редагування цього елемента у 2D.</p>
+  <p><b>Рослини.</b> У режимі редагування натисніть «+» і виберіть «Дерева», «Кущі та ягоди», «Декоративні рослини» або «Ліани». Щоб підібрати рослину для місця, введіть у пошук «сонце», «півтінь», «тінь» або «вологий ґрунт». Розміри в бібліотеці орієнтовні. Їх можна змінити у властивостях.</p>
+  <p><b>Модель будинку.</b> У 3D виберіть будинок → «Відкрити GLB». Підійде локальна статична модель із кольорами без текстур до 10 МіБ. Розміри відповідатимуть плану. Кнопка 90° змінить напрямок фасаду. «Повернути типову модель» або вихід із 3D скасовує заміну. Файл у проєкті не зберігається.</p>
+  <p><b>Рельєф.</b> У 3D для планів з висотними позначками є окремий пробний перегляд. Натисніть точку для читання висоти з плану або кольорову поверхню для оцінки між точками. Сірим позначено місця без оцінки. Для перевірки по черзі виключаємо точки з розрахунку й порівнюємо результати з планом. «До макета» або Esc повертає попередній ракурс.</p>
+  <p><b>З рівня очей.</b> У 3D натисніть «З рівня очей». На плані згори виберіть місце на землі, потім напрямок погляду. Камера на висоті 1,6 м. Потягніть зображення або натисніть стрілки, щоб озирнутися. «Інша точка» змінює місце. «До огляду» або Esc повертає попередній ракурс.</p>
+  <p><b>Умовні тіні.</b> У 3D натисніть «Умовні тіні», щоб приховати або показати тіні від моделей. Вони падають на північ проєкту. Довжина приблизна, бо дата, час і місце не враховуються.</p>
   <p>«Лише об’єкти» приховує сітку, межі, розміри та допоміжні лінії в 3D. Натисніть ще раз, щоб повернути попередню розмітку.</p>
   <p>Кнопка «План» або Esc повертає до креслення. «Редагування» відкриває інструменти 2D. PNG і SVG завжди містять креслення.</p>
   `:''}
@@ -1876,7 +2012,7 @@ $('help').onclick=()=>showForm('Як працювати з планом',`
   <p><b>Бібліотека.</b> Натисніть «+» і виберіть категорію або введіть частину назви. Пошук охоплює всю бібліотеку.</p>
   <p><b>Фото.</b> Виберіть об’єкт у режимі редагування, вставте адресу в поле «Посилання на фото» й натисніть Enter. Кнопка «Відкрити фото» відкриває посилання в новій вкладці. Щоб прибрати посилання, натисніть хрестик поруч із кнопкою.</p>
   <p><b>Колір.</b> Виберіть об’єкт у режимі редагування. Натисніть на відтінок або відкрийте «Власний колір». «Скинути» відновлює початкове забарвлення.</p>
-  <p><b>Рослини.</b> Через «+» → «Рослини» додайте рослину з бібліотеки або виберіть наявну на плані чи в списку.</p>
+  <p><b>Розмір дерева.</b> Виберіть мале або доросле дерево. Для яблуні та сливи є також старе. У властивостях поле «Розмір дерева» замінює діаметр і висоту типовими для цього розміру. Центр дерева залишається на місці.</p>
   <p><b>Доріжка (W).</b> Ведіть мишею із затиснутою кнопкою або пальцем. Відпустіть, щоб зберегти доріжку. Для точного контуру ставте точки й завершіть галочкою, подвійним натисканням або Enter. У властивостях можна змінити ширину, згладити вигини чи продовжити доріжку з потрібного кінця.</p>
   <p><b>Краї доріжки.</b> Зніміть позначку «Заокруглити початок» або «Заокруглити кінець», щоб зробити відповідний край прямим. Більший маркер позначає початок намальованої доріжки.</p>
   <p><b>Коло (C).</b> Потягніть від центра до краю або позначте їх по черзі. Для точного розміру натисніть у центрі, введіть діаметр у метрах і натисніть галочку або Enter. Змінюйте діаметр у властивостях або перетягуйте маркери на колі.</p>
@@ -1958,15 +2094,16 @@ document.addEventListener('keydown',e=>{
     }
     e.target.blur();return;
   }
-  if(e.key==='Enter'&&e.target.matches('#details input[name=rotation],#details input[name=heightM]')){
+  if(e.key==='Enter'&&e.target.matches('#details input[name=rotation],#details input[name=heightM],#details input[name=roofRiseM]')){
     e.preventDefault();e.target.blur();return;
   }
   if(e.key==='Escape'){
     if(e.target.matches('#details input[type=number]')){
       e.preventDefault();
       e.target.value=e.target.dataset.initial??e.target.defaultValue;
-      if(e.target.name==='heightM'){
-        $('heightError').hidden=true;
+      if(e.target.name==='heightM'||e.target.name==='roofRiseM'){
+        $(e.target.name==='heightM'?'heightError':'roofError').hidden=true;
+        syncRoof(byId(selected));
         e.target.setCustomValidity('');
         e.target.removeAttribute('aria-invalid');
       }
